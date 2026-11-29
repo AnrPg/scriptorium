@@ -141,6 +141,22 @@ ANSWER_COLLECTION = _rx(r'^(απαντησεις|λυσεις|answers|solutions)
 ITEM_NUMBER = re.compile(r'^\W{0,3}(\d+(?:[.\-–]\d+)*)[.)]?\s')
 
 
+_PART_LEAD = re.compile(r'^\s*(?:\*\*|<b>|<strong>)?\s*([^\W\d_][^\W\d_]*(?:\s[^\W\d_]+){0,2})\s+'
+                        r'(\d+(?:[.\-–]\d+)*[α-ωa-z]?)\s*[.:)]?\s*(?:\*\*|</b>|</strong>)?(?:[.:)]?\s|$)', re.U)
+
+
+def part_label(text: str) -> tuple[str, str] | None:
+    """(type, label) when the text opens with a NUMBERED label of a box part — answer, solution, hint, strategy,
+    check («**ΑΠΑΝΤΗΣΗ 1-9.** …», «Υπόδειξη 3.2:»), else None. The label word alone, not a sentence about one."""
+    m = _PART_LEAD.match(text or '')
+    if not m:
+        return None
+    t = classify(m.group(1))
+    if not t or TYPES[t][0] != 'part':
+        return None
+    return t, f'{m.group(1)} {m.group(2)}'
+
+
 def link_answers(entities: list[dict], blocks: list[dict]) -> int:
     """Answers gathered in a collection ("Απαντήσεις ασκήσεων", "Answers to selected problems") are LINKED to the
     exercise/problem/question with the same number — not grouped, not moved. entity['answers'] = block ids;
@@ -173,6 +189,7 @@ def detect(blocks: list[dict], toc: list[dict], groups: list[dict], dims: dict, 
     d.banners(band_boxes(blocks))
     d.sections(toc)
     d.labelled_paragraphs()
+    d.numbered_parts()
     d.contents_pages()
     d.margin_notes()
     d.engine_kinds()
@@ -373,6 +390,55 @@ class _Detector:
             if lead and (et := classify(lead.group(1))) and number_of(lead.group(1)) \
                     and TYPES[et][0] in ('worked', 'practice', 'theory'):
                 self.add(b['id'], 'para', et, [b['id']], lead.group(1), 'low', 'numbered label opening a paragraph')
+
+    PART_RUN = 3                # numbered parts of one type close together: a collection («ΑΠΑΝΤΗΣΗ 1-1.» …)
+    PART_GAP = 40               # most segments between two labels of a run (a long answer with sub-items)
+
+    def numbered_parts(self):
+        """Answers, solutions, hints printed OUTSIDE their boxes, one after another under a numbered label
+        («ΑΠΑΝΤΗΣΗ 1-1. …», «Υπόδειξη 3.2 …») — a back-of-book collection even without a heading naming it. Each is a
+        'part' entity: its label (a paragraph opening with it or a heading) and what follows up to the next label,
+        heading or segment of another entity. Evidence: >= PART_RUN labels of the type close together (high
+        confidence: the profile may exclude them); a lone label is low (only suggested). A heading set right
+        before a label of a run («ΚΕΦΑΛΑΙΟ 2» inside the answers) belongs to that part: alone it would be an empty
+        section of the output."""
+        labels = []
+        for i, b in enumerate(self.flow):
+            if b['kind'] in ('paragraph', 'heading', 'list') and b['id'] not in self.claimed \
+                    and (lab := part_label(b['chosen'].get('profile_source') or chosen_text(b))):
+                labels.append((i, lab))
+        runs: list[list] = []
+        for i, lab in labels:
+            prev = runs[-1][-1] if runs else None
+            if prev and prev[1][0] == lab[0] and i - prev[0] <= self.PART_GAP:
+                runs[-1].append((i, lab))
+            else:
+                runs.append([(i, lab)])
+        starts = {i for i, _ in labels}
+
+        def lead_heading(i):                       # «ΚΕΦΑΛΑΙΟ 2» right before a label of a run
+            h = self.flow[i - 1] if i > 0 else None
+            return h is not None and h['kind'] == 'heading' and h['id'] not in self.claimed and i - 1 not in starts \
+                and not classify(chosen_text(h))
+
+        for run in runs:
+            strong = len(run) >= self.PART_RUN
+            for n, (i, (etype, text)) in enumerate(run):
+                members = [self.flow[i - 1]['id']] if strong and lead_heading(i) else []
+                members.append(self.flow[i]['id'])
+                if strong and n + 1 < len(run):    # inside a run: up to the next label (a figure title, a table
+                    nxt = run[n + 1][0]            # heading inside an answer does not end it)
+                    stop = nxt - 1 if lead_heading(nxt) else nxt
+                    members += [b['id'] for b in self.flow[i + 1:stop] if b['id'] not in self.claimed]
+                else:                              # the last of a run, a lone label: up to a heading
+                    for b in self.flow[i + 1:]:
+                        if self.order[b['id']] in starts or b['kind'] == 'heading' or b['id'] in self.claimed:
+                            break
+                        members.append(b['id'])
+                self.add(self.flow[i]['id'], 'part', etype, members, text, 'high' if strong else 'low',
+                         f'numbered {etype} in a run of {len(run)}' if strong else f'numbered {etype} outside a box',
+                         k=key(self.flow[i]['id'] + '|numbered', 'part'))   # its own identity: a verdict on a
+                                                                            # box part at the same segment is not one on it
 
     TOC_MIN_ENTRIES = 3
 

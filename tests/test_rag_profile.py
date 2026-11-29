@@ -389,3 +389,26 @@ def test_an_excursus_removed_by_the_profile_takes_every_verdict_of_the_exclusion
     verdicts = {d['key']: d['verdict'] for d in app.output_profile('run')['decided']}
     assert verdicts == {'xe1': 'bounds', 'xe2': 'confirmed', 'xe3': 'kept'}
     assert app.undo_exclusion('run')['keys'] == ['xe3']                             # the loop's ↶ finds it
+
+
+def test_numbered_answers_without_a_collection_heading_leave_the_rag_output():
+    """«ΑΠΑΝΤΗΣΗ 1-1.» … at the back of the book under «ΚΕΦΑΛΑΙΟ 1» headings (no «Απαντήσεις» heading): each answer
+    is a part entity up to the next label or heading; a run of them is evidence, so RAG excludes them; a figure title
+    inside an answer does not end it, the chapter heading inside the run goes with the next answer; a lone «Υπόδειξη 2.» is only suggested; text after stays."""
+    from scientific_ocr.pipeline import entities
+    texts = [('heading', 'ΚΕΦΑΛΑΙΟ 1'), ('paragraph', '**ΑΠΑΝΤΗΣΗ 1-1.** Η ζωή δεν καθορίζεται.'),
+             ('paragraph', 'συνέχεια της απάντησης.'), ('paragraph', '**ΑΠΑΝΤΗΣΗ 1-2.** Οι αλλαγές.'),
+             ('heading', 'ΕΙΚΟΝΑ A1-2'), ('paragraph', 'β. Μέσα στην απάντηση.'),
+             ('heading', 'ΚΕΦΑΛΑΙΟ 2'), ('paragraph', 'ΑΠΑΝΤΗΣΗ 2-1. Χωρίς έντονα.'), ('heading', 'Α'),
+             ('paragraph', '**αλληλόμορφο** Μια μορφή γονιδίου.'), ('paragraph', 'Υπόδειξη 2. Σκεφτείτε το pH.')]
+    blocks = [_b(i, k, t) for i, (k, t) in enumerate(texts)]
+    for b in blocks:
+        b['flow'] = 'main'
+    res = entities.detect(blocks, [], [], {1: (600, 800)}, {}, set())
+    parts = [e for e in res['entities'] if e['granularity'] == 'part']
+    assert [(e['type'], e['members'], e['confidence']) for e in parts] == [
+        ('answer', ['p1_0', 'p1_1', 'p1_2'], 'high'), ('answer', ['p1_3', 'p1_4', 'p1_5'], 'high'),
+        ('answer', ['p1_6', 'p1_7'], 'high'), ('hint', ['p1_10'], 'low')]
+    s = profile.apply(blocks, res['entities'], [], RAG)
+    assert {b['id'] for b in blocks if b.get('profile_omitted')} == {f'p1_{i}' for i in range(8)}
+    assert [x['type'] for x in s['suggested']] == ['hint']
