@@ -78,6 +78,13 @@ def main():
         a.output.write_text(json.dumps(results, ensure_ascii=False, indent=2))
         print(err, file=sys.stderr)
         return 1
+    partial = open(str(a.output) + '.partial.jsonl', 'a', encoding='utf-8')
+
+    def emit(r):            # each result at once, one line: the caller caches it and shows progress (a long batch
+        results.append(r)   # stopped half-way keeps what it did)
+        partial.write(json.dumps(r, ensure_ascii=False) + '\n')
+        partial.flush()
+
     for j in jobs:
         t0 = time.time()
         try:
@@ -85,12 +92,13 @@ def main():
             x = vis(img).unsqueeze(0).to(a.device)
             with torch.no_grad():
                 out = model.generate({'image': x})
-            results.append({'id': j['id'], 'status': 'OK', 'latex': out['pred_str'][0], 'error': None,
-                            'seconds': round(time.time() - t0, 2)})
+            emit({'id': j['id'], 'status': 'OK', 'latex': out['pred_str'][0], 'error': None,
+                  'seconds': round(time.time() - t0, 2)})
         except Exception as exc:
-            results.append({'id': j['id'], 'status': 'FAILED', 'latex': None,
-                            'error': ''.join(traceback.format_exception(exc))[-4000:],
-                            'seconds': round(time.time() - t0, 2)})
+            emit({'id': j['id'], 'status': 'FAILED', 'latex': None,
+                  'error': ''.join(traceback.format_exception(exc))[-4000:],
+                  'seconds': round(time.time() - t0, 2)})
+    partial.close()
     a.output.write_text(json.dumps(results, ensure_ascii=False, indent=2))
     return 0
 

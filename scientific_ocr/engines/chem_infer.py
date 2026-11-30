@@ -95,6 +95,13 @@ def main():
         a.output.write_text(json.dumps(results, indent=2))
         print(err, file=sys.stderr)
         return 1
+    partial = open(str(a.output) + '.partial.jsonl', 'a', encoding='utf-8')
+
+    def emit(r):            # each result at once, one line: the caller caches it and shows progress (a long batch
+        results.append(r)   # stopped half-way keeps what it did)
+        partial.write(json.dumps(r, ensure_ascii=False) + '\n')
+        partial.flush()
+
     for j in jobs:
         t0 = time.time()
         try:
@@ -111,11 +118,12 @@ def main():
                             if ent.get('smiles'):
                                 ent['rdkit'] = rdkit_check(ent['smiles'])
                 rec = {'reactions': preds}
-            results.append({'id': j['id'], 'status': 'OK', 'error': None, 'seconds': round(time.time() - t0, 2),
-                            **jsonable(rec)})
+            emit({'id': j['id'], 'status': 'OK', 'error': None, 'seconds': round(time.time() - t0, 2),
+                  **jsonable(rec)})
         except Exception as exc:
-            results.append({'id': j['id'], 'status': 'FAILED', 'seconds': round(time.time() - t0, 2),
-                            'error': ''.join(traceback.format_exception(exc))[-4000:]})
+            emit({'id': j['id'], 'status': 'FAILED', 'seconds': round(time.time() - t0, 2),
+                  'error': ''.join(traceback.format_exception(exc))[-4000:]})
+    partial.close()
     a.output.write_text(json.dumps(results, ensure_ascii=False, indent=2))
     return 0
 

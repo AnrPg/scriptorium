@@ -1588,3 +1588,28 @@ def test_glossary_page_route_records_the_reviewers_word_and_validates(server):
     assert st == 200 and json.loads(data)['type'] == 'glossary_page'
     assert _req(server + '/api/books/run/glossary-pages', 'POST', {'pages': [999], 'glossary': True}, h)[0] == 400
     assert _req(server + '/api/books/run/glossary-pages', 'POST', {'pages': [], 'glossary': False}, h)[0] == 400
+
+
+def test_a_long_model_batch_caches_each_result_as_it_comes_and_reports_progress(tmp_path, monkeypatch):
+    """A model writes one result per line as it goes; each is cached at once and reported, so a batch of thousands
+    of crops is not mute and, stopped half-way (no progress for IDLE_LIMIT), keeps what it did."""
+    import sys
+    from scientific_ocr.adapters import specialized
+    script = tmp_path / 'fake.py'
+    script.write_text(
+        "import json,sys,time\n"
+        "a=sys.argv; jobs=json.load(open(a[a.index('--input')+1])); out=a[a.index('--output')+1]\n"
+        "f=open(out+'.partial.jsonl','a')\n"
+        "for i,j in enumerate(jobs):\n"
+        "    if i==2: time.sleep(30)\n"
+        "    f.write(json.dumps({'id':j['id'],'status':'OK','latex':'x'})+'\\n'); f.flush()\n")
+    monkeypatch.setitem(specialized.COMMANDS, 'unimernet', lambda ocr: [sys.executable, script])
+    monkeypatch.setattr(specialized, 'IDLE_LIMIT', 1.5)
+    monkeypatch.setattr(specialized, 'POLL', 0.2)
+    jobs = [{'id': f'b{i}', 'image': 'x.png', 'sha256': f'{i:064d}'} for i in range(4)]
+    seen = []
+    res = specialized.run('unimernet', jobs, tmp_path, True, log=lambda m: None, progress=lambda d, t, **k: seen.append((d, t)))
+    assert [res[f'b{i}']['status'] for i in range(4)] == ['OK', 'OK', 'FAILED', 'FAILED']
+    assert 'no result for' in res['b2']['error'] and seen[0] == (0, 4) and seen[-1] == (2, 4)
+    again = specialized.run('unimernet', jobs[:2], tmp_path, False, log=lambda m: None)
+    assert all(r['cached'] for r in again.values())                      # the two done are not read again

@@ -20,14 +20,17 @@ ROUTES = {'unimernet': lambda b: b.get('needs_unimernet'),
           'rxnscribe': lambda b: b['kind'] == 'molecular_structure'}
 
 
-def enrich(out: Path, blocks: list[dict], run: SpecializedRunner, allow_inference: bool, log: Log) -> dict:
+def enrich(out: Path, blocks: list[dict], run: SpecializedRunner, allow_inference: bool, log: Log,
+           progress=None) -> dict:
+    """progress(done, total, engine=...): crops read so far by the model running now (a long batch is not mute)."""
     jobs = {e: [] for e in ROUTES}
     for b in blocks:
         for engine, wants in ROUTES.items():
             if wants(b):
                 jobs[engine].append({'id': b['id'], 'image': str(out / b['source_crop']['path']),
                                      'sha256': b['source_crop']['sha256']})
-    res = {e: run(e, j, out, allow_inference, log) if j else {} for e, j in jobs.items()}
+    extra = {'progress': progress} if progress else {}
+    res = {e: run(e, j, out, allow_inference, log, **extra) if j else {} for e, j in jobs.items()}
     for b in blocks:
         if b['id'] in res['unimernet']:
             _equation(b, res['unimernet'][b['id']])

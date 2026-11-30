@@ -134,7 +134,8 @@ def _build(out: Path, log: Log, allow_inference: bool, runner: SpecializedRunner
     blocks, pages, contexts, versions = _compose_pages(out, inp, progress)
     lap('compose pages')
     progress('models', 0, 1)
-    spec = enrich.enrich(out, blocks, runner, allow_inference, log)
+    spec = enrich.enrich(out, blocks, runner, allow_inference, log,
+                         progress=lambda done, total, **d: progress('models', done, total, **d))
     _seal_machine_result(blocks)
     lap('specialised models (cache)')
     progress('render', 0, 1)

@@ -8,8 +8,10 @@ Log = Callable[[str], None]
 
 
 class SpecializedRunner(Protocol):
-    def __call__(self, engine: str, jobs: list[dict], out: Path, allow_inference: bool, log: Log) -> dict:
-        """jobs: [{'id', 'image', 'sha256'}] -> {block_id: result}; must never raise for model failures."""
+    def __call__(self, engine: str, jobs: list[dict], out: Path, allow_inference: bool, log: Log,
+                 progress: Callable[..., None] | None = None) -> dict:
+        """jobs: [{'id', 'image', 'sha256'}] -> {block_id: result}; must never raise for model failures.
+        progress(done, total, engine=...) as the crops are read (optional)."""
 
 
 class Progress(Protocol):

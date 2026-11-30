@@ -111,7 +111,7 @@ def test_rebuild_is_stable_and_never_reruns_ocr(real, tmp_path):
     raw = {p: p.stat().st_mtime for p in (copy / 'raw').rglob('*') if p.is_file()}
     from scientific_ocr.adapters import specialized
 
-    def cached_only(engine, jobs, out_, allow, log):
+    def cached_only(engine, jobs, out_, allow, log, progress=None):
         return specialized.run(engine, jobs, out_, False, log)       # cache hits only, never inference
     assert build(copy, runner=cached_only) == 0
     c2 = json.loads((copy / 'canonical.json').read_text())

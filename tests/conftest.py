@@ -104,7 +104,7 @@ def run_dir(tmp_path):
     return make_run(tmp_path)
 
 
-def no_models(engine, jobs, out, allow_inference, log):
+def no_models(engine, jobs, out, allow_inference, log, progress=None):
     """Fake SpecializedRunner (port): every model unavailable, nothing cached."""
     return {j['id']: {'status': 'NOT_RUN', 'error': 'test'} for j in jobs}
 
@@ -146,7 +146,7 @@ def real(tmp_path_factory):
     for r in rules:
         store.append({'type': 'rule_add', 'rule': r}, actor='fixture')
 
-    def cached_only(engine, jobs, out_, allow, log):
+    def cached_only(engine, jobs, out_, allow, log, progress=None):
         return specialized.run(engine, jobs, out_, False, log)
     assert build(out, runner=cached_only) == 0
     return out, json.loads((out / 'canonical.json').read_text()), (out / 'chapter.md').read_text()
