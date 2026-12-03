@@ -75,7 +75,8 @@ def event_errors(ev: dict) -> list[str]:
 # ---------------------------------------------------------------- scope: page or book
 # A PAGE-LOCAL action changes only what the page-local stages compute (composition, specialised models, decisions
 # on its segments, reading order, captions on the same page, regions, merges, notation): its page can be rebuilt
-# alone, at once. Anything else is BOOK-WIDE (hierarchy, groups, entities, furniture, rules, references, bulk
+# alone, at once — and a book rule, on the pages it matches. Anything else is BOOK-WIDE (hierarchy, groups, entities,
+# furniture, rules recorded without their pages, references, bulk
 # acceptance, page removal…) and waits for a full rebuild. Unknown kinds are book-wide (the safe default).
 PAGE_LOCAL_ACTIONS = {'approve', 'approve_candidate', 'replace_text', 'replace_latex', 'mark_image_only',
                       'mark_unreadable', 'revert', 'report_wrong', 'set_output', 'move_after_block',
@@ -106,6 +107,9 @@ def event_pages(ev: dict, by_seq: dict[int, dict], regions: dict[str, int], merg
     if t == 'decision':
         p = page_of(ev.get('block_id'))
         return {p} if ev.get('action') in PAGE_LOCAL_ACTIONS and p else None
+    if t in ('rule_add', 'rule_remove', 'glyph_map'):   # a book rule / glyph changes the text of the pages it is on
+        pages = ev.get('pages')                        # (listed when recorded); an old event without them: the book
+        return {int(p) for p in pages} if isinstance(pages, list) else None
     if t not in PAGE_LOCAL_EVENTS:
         return None
     if t == 'region_add':

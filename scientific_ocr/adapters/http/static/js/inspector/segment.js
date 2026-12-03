@@ -155,6 +155,8 @@ export function segmentPanel(body, blk) {
       (c.text || c.latex) && ['marker', 'docling', 'unimernet'].includes(c.engine) && !(seg.mode === 'draft' && seg.from === c.engine) ? h('button', { class: 'ghost small', onclick: () => { seg.mode = 'draft'; seg.from = c.engine; seg.detail = 'engines'; seg.focused = false; seg.base = asDraft(currentValue(blk), latex); seg.draft = c.latex && (latex || !c.text) ? asDraft(c.latex, true) : (c.text || ''); rerender(); } }, 'Ως πρόχειρο') : null,
       (c.text || c.latex) && ['marker', 'docling', 'unimernet'].includes(c.engine) && seg.mode === 'view' ? h('button', { class: 'small', onclick: () => decide('approve_candidate', { engine: c.engine }) }, 'Χρήση αυτής') : null),
       h('pre', {}, c.text || c.latex || c.smiles || c.error), c.latex && !c.text ? mathBox(c.latex) : null,
+      c.rule_corrections ? h('div', { class: 'small mut', title: c.text_raw ? `Όπως το διάβασε η μηχανή: ${c.text_raw}` : null },
+        '· με κανόνες βιβλίου: ', [...new Set(c.rule_corrections.map(x => `${x.from}→${x.to}`))].join(', ')) : null,
       seg.mode === 'draft' && seg.from === c.engine ? draftEditor(`Πρόχειρο από ${c.engine} (η ανάγνωση της μηχανής πάνω μένει ως έχει):`) : null)),
     (blk.figure_text_candidates || []).length ? h('div', { class: 'cand' }, h('b', {}, 'Κείμενο μέσα στο σχήμα (Docling)'), h('pre', { class: 'small' }, blk.figure_text_candidates.join(' | '))) : null));
   (blk.human_notes || []).forEach(nn => body.append(h('div', { class: 'note' }, `Σημείωση ${nn.actor || ''}: «${nn.note}»`)));

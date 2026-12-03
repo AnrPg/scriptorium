@@ -207,32 +207,70 @@ class ReviewService(ServiceBase):
         c = self._book(book_id).canonical() or {}
         out = []
         for x in c.get('blocks', []):
-            base = next((k.get('text') for k in x['candidates'] if k['engine'] == 'marker' and k.get('text')), None)
+            if not book_rules.on_page(rule, x['page']):
+                continue
+            base = next((k.get('text_raw') or k.get('text') for k in x['candidates'] if k['engine'] == 'marker' and k.get('text')), None)
             if not base or x['chosen']['type'] != 'text':
                 continue
             for m in book_rules.matches(base, rule):
                 out.append({'block_id': x['id'], 'page': x['page'], 'n': m['n'], 'key': f'{x["id"]}#{m["n"]}',
-                            'context': m['context'], 'excluded': f'{x["id"]}#{m["n"]}' in rule['exclude']})
+                            'context': m['context'], 'match': m['match'], 'to': m['to'],
+                            'excluded': f'{x["id"]}#{m["n"]}' in rule['exclude']})
         return out
 
     def add_rule(self, book_id: str, rule: dict, actor='reviewer') -> dict:
         b = self._book(book_id)
         rule = book_rules.validate({**rule, 'id': rule.get('id') or 'r' + uuid.uuid4().hex[:8]})
         evs = []
-        if any(r['id'] == rule['id'] for r in b.events.state()['rules']):
-            evs.append({'type': 'rule_remove', 'rule_id': rule['id']})       # edit = replace, atomically
-        evs.append({'type': 'rule_add', 'rule': rule})
+        old = next((r for r in b.events.state()['rules'] if r['id'] == rule['id']), None)
+        if old:
+            evs.append({'type': 'rule_remove', 'rule_id': rule['id'], 'pages': self._rule_pages(b, old)})  # edit = replace, atomically
+        evs.append({'type': 'rule_add', 'rule': rule, 'pages': self._rule_pages(b, rule)})
         b.events.append(*evs, actor=actor)
         self._reproject(b, 'Εφαρμογή κανόνα')
         return rule
 
+    @staticmethod
+    def _rule_pages(b, rule: dict) -> list[int]:
+        """The pages a rule can change: some engine reading there has its token (core.decisions.event_pages: a
+        rule is applied at once, as page previews, on these pages only)."""
+        pages = set()
+        for x in b.seen_blocks():
+            if x['page'] in pages or not book_rules.on_page(rule, x['page']):
+                continue
+            if any(book_rules.matches(k.get('text_raw') or k.get('text') or '', rule) for k in x.get('candidates') or ()):
+                pages.add(x['page'])
+        return sorted(pages)
+
     def remove_rule(self, book_id: str, rule_id: str, actor='reviewer') -> dict:
         b = self._book(book_id)
-        if not any(r['id'] == rule_id for r in b.events.state()['rules']):
+        rule = next((r for r in b.events.state()['rules'] if r['id'] == rule_id), None)
+        if rule is None:
             raise ServiceError('no such rule')
-        ev = b.events.append({'type': 'rule_remove', 'rule_id': rule_id}, actor=actor)[0]
+        ev = b.events.append({'type': 'rule_remove', 'rule_id': rule_id, 'pages': self._rule_pages(b, rule)}, actor=actor)[0]
         self._reproject(b, 'Αφαίρεση κανόνα')
         return ev
+
+    # ---------------------------------------------------------------- symbol glyphs (pipeline.glyphs)
+    def set_glyphs(self, book_id: str, items: list[dict], actor='reviewer') -> dict:
+        """The character of symbol-font glyphs for the whole book: [{key, char}] (char None/'' = undecided again).
+        One undoable step; applied at once on the pages where they occur (page previews)."""
+        b = self._book(book_id)
+        rows = {r['key']: r for r in (b.canonical() or {}).get('glyphs') or []}
+        evs = []
+        for it in items or []:
+            k, ch = it.get('key'), it.get('char')
+            if k not in rows:
+                raise ServiceError(f'unknown glyph {k!r} (rebuild the book first)')
+            ch = ch.strip() if isinstance(ch, str) else None
+            if ch is not None and not (1 <= len(ch) <= 8):
+                raise ServiceError('a glyph is 1 to 8 characters')
+            evs.append({'type': 'glyph_map', 'key': k, 'char': ch or None, 'pages': rows[k]['pages']})
+        if not evs:
+            raise ServiceError('nothing to set')
+        b.events.append(*evs, actor=actor)
+        self._reproject(b, f'Σύμβολα γραμματοσειράς ({len(evs)})')
+        return {'set': len(evs)}
 
     # ---------------------------------------------------------------- review (content)
     # ---------------------------------------------------------------- natural-language notes -> proposals

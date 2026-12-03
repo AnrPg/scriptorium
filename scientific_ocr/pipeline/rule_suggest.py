@@ -12,7 +12,7 @@ MIN_REPEATS = 2
 
 
 def _machine_text(b) -> str:
-    return next((c.get('text') for c in b['candidates'] if c.get('engine') == 'marker' and c.get('text')), '') or ''
+    return next((c.get('text_raw') or c.get('text') for c in b['candidates'] if c.get('engine') == 'marker' and c.get('text')), '') or ''
 
 
 def suggest(blocks: list[dict], existing_rules: list[dict]) -> list[dict]:

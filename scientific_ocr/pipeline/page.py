@@ -189,11 +189,30 @@ def _set_text(ctx: PageContext, blk: dict, text: str, provenance: str, second_te
     Rules skip occurrences that the independent reading confirms (see core.rules.apply)."""
     blk['chosen'] = {'type': 'text', 'text': text, 'provenance': provenance}
     blk['machine_hash'] = content_hash(blk['chosen'])
-    fixed, changes = book_rules.apply(text, ctx.rules, blk['id'], second_text)
+    fixed, changes = book_rules.apply(text, ctx.rules, blk['id'], second_text, ctx.page)
     if changes:
         blk['chosen'] = {'type': 'text', 'text': fixed, 'provenance': provenance + ' + book rules'}
         blk['rule_corrections'] = changes
         flag(blk, 'BOOK_RULE_APPLIED')
+    _rule_candidates(ctx, blk, text)
+
+
+def _rule_candidates(ctx: PageContext, blk: dict, machine: str) -> None:
+    """The engines' readings as the reviewer sees and picks them: with the book rules applied too (the original
+    stays in candidate['text_raw']), so a rule shows in every reading and choosing an engine keeps it. Occurrences
+    are numbered on the machine text (core.rules exclusions «<id>#<n>»): a rule the reviewer excluded somewhere in
+    this segment changes only the reading those numbers refer to."""
+    if not ctx.rules:
+        return
+    cands = [c for c in blk.get('candidates') or [] if (c.get('text_raw') or c.get('text') or '').strip()]
+    for c in cands:
+        raw = c.get('text_raw') or c['text']
+        other = next(((o.get('text_raw') or o['text']) for o in cands if o is not c), '')
+        rules = ctx.rules if raw == machine else \
+            [r for r in ctx.rules if not any(x.startswith(blk['id'] + '#') for x in r.get('exclude') or ())]
+        fixed, changes = book_rules.apply(raw, rules, blk['id'], other, ctx.page)
+        if changes:
+            c['text_raw'], c['text'], c['rule_corrections'] = raw, fixed, changes
 
 
 # ---------------------------------------------------------------- segment ids (shared with pipeline.crossread)

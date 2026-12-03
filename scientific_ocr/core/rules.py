@@ -1,7 +1,8 @@
 """Book rules: user-defined, previewed, undoable token corrections (data, never hard-coded per book).
 
-A rule replaces an ISOLATED token (not adjacent to letters/digits), optionally only in sentences matching a
-context regex, minus individually excluded occurrences ("<block_id>#<n>"). Typical use: a book prints DNA
+A rule replaces an ISOLATED token (not adjacent to letters/digits) — or, with `regex`, whatever its regular expression
+matches (the replacement may use \\1, \\g<name>) — optionally only in sentences matching a context regex and only on
+a page range (`pages` [first, last]; none = the whole book), minus individually excluded occurrences ("<block_id>#<n>"). Typical use: a book prints DNA
 bases or variables in a script the OCR keeps "translating". Rules apply to machine text before checks run,
 are logged per block, and never override a human edit.
 """
@@ -26,19 +27,60 @@ def validate(rule: dict) -> dict:
             re.compile(rule['context'])
         except re.error as exc:
             raise RuleError(f'invalid context regex: {exc}')
-    return {'id': rule['id'], 'find': rule['find'], 'replace': rule['replace'],
-            'context': rule.get('context') or '', 'exclude': list(rule.get('exclude') or []),
-            'note': rule.get('note') or ''}
+    regex = bool(rule.get('regex'))
+    if regex:
+        try:
+            rx = re.compile(rule['find'])
+        except re.error as exc:
+            raise RuleError(f'invalid regex: {exc}')
+        if rx.search(''):
+            raise RuleError('the regex matches the empty text')
+        names = {i: n for n, i in rx.groupindex.items()}
+        dummy = re.compile(''.join(f'(?P<{names[i]}>)' if i in names else '()' for i in range(1, rx.groups + 1)))
+        try:                                            # a bad back-reference fails here, not in a build
+            dummy.match('').expand(rule['replace'])
+        except (re.error, IndexError) as exc:
+            raise RuleError(f'invalid replacement: {exc}')
+    pages = rule.get('pages')
+    if pages:
+        try:
+            a, z = int(pages[0]), int(pages[-1])
+        except (TypeError, ValueError, IndexError):
+            raise RuleError('pages: [first, last]')
+        if a < 1 or z < a:
+            raise RuleError('pages: first >= 1 and last >= first')
+        pages = [a, z]
+    out = {'id': rule['id'], 'find': rule['find'], 'replace': rule['replace'],
+           'context': rule.get('context') or '', 'exclude': list(rule.get('exclude') or []),
+           'note': rule.get('note') or ''}
+    if regex:
+        out['regex'] = True
+    if pages:
+        out['pages'] = pages
+    return out
+
+
+def on_page(rule: dict, page: int | None) -> bool:
+    """The rule applies on this page (its range, or the whole book)."""
+    pg = rule.get('pages')
+    return not pg or page is None or pg[0] <= page <= pg[1]
+
+
+def _pattern(rule: dict) -> re.Pattern:
+    return re.compile(rule['find']) if rule.get('regex') else re.compile(r'(?<!\w)' + re.escape(rule['find']) + r'(?!\w)')
 
 
 def matches(text: str, rule: dict) -> list[dict]:
     text = text or ''
     ctx = re.compile(rule['context'], re.I) if rule.get('context') else None
     out = []
-    for n, m in enumerate(re.finditer(r'(?<!\w)' + re.escape(rule['find']) + r'(?!\w)', text)):
+    for n, m in enumerate(_pattern(rule).finditer(text)):
+        if m.end() == m.start():
+            continue
         if ctx and not ctx.search(sentence_around(text, m.start(), m.end())):
             continue
-        out.append({'n': n, 'start': m.start(), 'end': m.end(),
+        out.append({'n': n, 'start': m.start(), 'end': m.end(), 'match': m.group(0),
+                    'to': m.expand(rule['replace']) if rule.get('regex') else rule['replace'],
                     'context': text[max(0, m.start() - 40):m.end() + 40]})
     return out
 
@@ -58,16 +100,23 @@ def _confirmed_by_second_reading(text: str, second: str, rule: dict) -> set[int]
     return keep
 
 
-def apply(text: str, rules: list[dict], block_id: str, second_text: str = '') -> tuple[str, list[dict]]:
-    """Apply rules to machine text. Occurrences confirmed by an independent reading are left alone."""
+def apply(text: str, rules: list[dict], block_id: str, second_text: str = '', page: int | None = None
+          ) -> tuple[str, list[dict]]:
+    """Apply rules to machine text (those whose page range holds `page`). Occurrences of a plain token confirmed by
+    an independent reading are left alone (a regex says itself where it applies)."""
     changes = []
     for rule in rules:
+        if not on_page(rule, page):
+            continue
         excluded = set(rule.get('exclude') or [])
-        lookalike = fold(rule['find']) == fold(rule['replace'])      # Α->A: pixels cannot tell them apart
+        hits = [h for h in matches(text, rule) if f'{block_id}#{h["n"]}' not in excluded]
+        if not hits:
+            continue                                   # (the costly cross-check only where the rule matches)
+        lookalike = rule.get('regex') or fold(rule['find']) == fold(rule['replace'])   # Α->A: pixels cannot tell
         confirmed = _confirmed_by_second_reading(text, second_text, rule) if second_text and not lookalike else set()
-        hits = [h for h in matches(text, rule) if f'{block_id}#{h["n"]}' not in excluded and h['start'] not in confirmed]
+        hits = [h for h in hits if h['start'] not in confirmed]
         for h in reversed(hits):
-            text = text[:h['start']] + rule['replace'] + text[h['end']:]
-        changes += [{'rule': rule['id'], 'from': rule['find'], 'to': rule['replace'], 'n': h['n'],
+            text = text[:h['start']] + h['to'] + text[h['end']:]
+        changes += [{'rule': rule['id'], 'from': h['match'], 'to': h['to'], 'n': h['n'],
                      'context': h['context']} for h in hits]
     return text, changes

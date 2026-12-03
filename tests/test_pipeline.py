@@ -209,7 +209,17 @@ def test_book_rule_applies_before_checks_and_keeps_raw(tmp_path):
                                                          'exclude': []}})
     assert build(out) == 0
     b = next(x for x in load(out)[0]['blocks'] if x.get('rule_corrections'))
-    assert b['chosen']['text'].startswith('Η βάση G ζευγαρώνει με την C') and 'Γ' in b['candidates'][0]['text']
+    assert b['chosen']['text'].startswith('Η βάση G ζευγαρώνει με την C')
+    # the engines' readings show the rule too (the reviewer sees and picks them corrected); the raw reading is kept
+    mk = b['candidates'][0]
+    assert 'G' in mk['text'] and 'Γ' not in mk['text'] and 'Γ' in mk['text_raw'] and mk['rule_corrections']
+
+
+def test_rule_event_is_page_local_on_its_pages():
+    from scientific_ocr.core.decisions import event_pages
+    assert event_pages({'type': 'rule_add', 'rule': {}, 'pages': [3, 5]}, {}, {}, {}) == {3, 5}
+    assert event_pages({'type': 'rule_remove', 'rule_id': 'r', 'pages': []}, {}, {}, {}) == set()
+    assert event_pages({'type': 'rule_add', 'rule': {}}, {}, {}, {}) is None          # recorded without pages: the book
 
 
 # ---------------------------------------------------------------- page-structure review
@@ -1847,3 +1857,15 @@ def test_a_historical_note_with_evidence_is_an_excursus_unless_the_reviewer_said
     mine = [{'id': 'X1', 'first': 'h2', 'last': 'b', 'type': 'other'}]                    # the reviewer's wins
     out = excursus.annotate(blocks, mine, {}, auto)
     assert [x['id'] for x in out] == ['X1'] and not blocks[1].get('excursus')
+
+
+def test_a_regex_rule_with_groups_applies_only_on_its_pages():
+    from scientific_ocr.core import rules as R
+    r = R.validate({'id': 'x', 'find': r'(\d)\s*n\s*(\d)', 'replace': r'\1→\2', 'regex': True, 'pages': [3, 9]})
+    assert R.apply('(α1n4) and (β1 n 4)', [r], 'p5_a', page=5)[0] == '(α1→4) and (β1→4)'
+    assert R.apply('(α1n4)', [r], 'p2_a', page=2)[0] == '(α1n4)'                       # outside its pages
+    plain = R.validate({'id': 'y', 'find': 'Γ', 'replace': 'G'})
+    assert R.apply('ΓΓ Γ', [plain], 'p1_a', page=1)[0] == 'ΓΓ G'                     # a plain rule: isolated tokens
+    for bad in ({'find': '(a', 'replace': ''}, {'find': 'a', 'replace': r'\2'}, {'find': 'x*', 'replace': ''}):
+        with pytest.raises(R.RuleError):
+            R.validate({'id': 'z', 'regex': True, **bad})
