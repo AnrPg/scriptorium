@@ -7,7 +7,7 @@ __pycache__/
 .DS_Store
 
 # Local data: books, engine outputs, logs (copyrighted sources and large; never committed)
-library/
+/library/
 smoke/
 logs/
 ch5/
