@@ -676,6 +676,7 @@ BOOK_WIDE_FIELDS = ('role', 'excluded', 'heading_level', 'heading_level_source',
                     'heading_evidence', 'heading_shift', 'section_path', 'running_head', 'engine_rank',
                     'style_of_numbered', 'human_style', 'model', 'typography_rel', 'flow', 'entities', 'references', 'references_dismissed',
                     'box_head', 'groups', 'review_triage', 'excursus', 'excursus_root', 'profile_omitted')
+BOOK_WIDE_RELATIONS = ('continues_in', 'continues_from', 'continues_strand', 'interrupted_by', 'refers_to')
 BOOK_WIDE_REASONS = ('EXCLUDED_AS_PAGE_FURNITURE', 'ENGINE_FURNITURE_IN_BODY', 'CAPTION_CONTINUATION',
                      'CAPTION_ACROSS_PAGES', 'HEADING_NUMBER_DUPLICATE', 'HEADING_NUMBER_OUT_OF_ORDER',
                      'REFERENCE_AMBIGUOUS', 'TRIAGE_DOWNGRADED', 'ACCEPTED_BY_SAMPLING', 'PROFILE_BOUNDARY_CHECK')
@@ -791,6 +792,9 @@ def _preview_block(new: dict, old: dict | None) -> dict:
         if r in old.get('reasons', []) and r not in out['reasons']:
             flag(out, r, **((old.get('evidence') or {}).get(r) or {}))
     rel_old, rel_new = old.get('relations') or {}, out.get('relations') or {}
+    kept = {k: rel_old[k] for k in BOOK_WIDE_RELATIONS if k in rel_old and k not in rel_new}
+    if kept:                                           # links the book-wide stages made (flow, references): a page
+        out['relations'] = rel_new = {**rel_new, **kept}   # rebuilt alone must not cut a paragraph from its rest
     if rel_old.get('caption_for') and not rel_new.get('caption_for') and page_of(rel_old['caption_for']) != out['page']:
         out['relations'] = {**rel_new, 'caption_for': rel_old['caption_for']}    # a caption across pages
     out['preview_changed'] = True

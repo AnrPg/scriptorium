@@ -73,6 +73,12 @@ def nodes(c: dict, pages: set | None = None, options: dict | None = None) -> lis
               and b['relations'].get('caption_for') not in gone and b['relations'].get('caption_for') not in omitted]
     blocks = _parts_together(blocks, exc)
     by_id = {b['id']: b for b in blocks}
+    # a continuation is one link, recorded on both segments; a link known on one side only (a page rebuilt alone
+    # since) still joins the paragraph — the text must read on as the book does
+    nxt = {b['id']: b['relations']['continues_in'] for b in blocks if b['relations'].get('continues_in') in by_id}
+    nxt.update({b['relations']['continues_from']: b['id'] for b in blocks
+                if b['relations'].get('continues_from') in by_id and b['relations']['continues_from'] not in nxt})
+    prv = {v: k for k, v in nxt.items()}
     pos = {b['id']: i for i, b in enumerate(blocks)}
     boxes = _boxes(c, pos, blocks)
     starts, ends = {}, {}
@@ -105,12 +111,11 @@ def nodes(c: dict, pages: set | None = None, options: dict | None = None) -> lis
             pass                                          # the caption of a whole group: rendered at its end
         elif b['kind'] == 'caption' and b['relations'].get('caption_for') in by_id:
             pass                                          # rendered inside its figure
-        elif b['relations'].get('continues_in') and (not b['relations'].get('continues_from')
-                                                     or _equation_between(by_id.get(b['relations']['continues_from']), b)):
+        elif b['id'] in nxt and (b['id'] not in prv or _equation_between(by_id.get(prv[b['id']]), b)):
             chain = [b]
-            while (nxt := by_id.get(chain[-1]['relations'].get('continues_in'))) and nxt['id'] not in done \
-                    and not _equation_between(chain[-1], nxt):
-                chain.append(nxt)
+            while (n2 := by_id.get(nxt.get(chain[-1]['id']))) and n2['id'] not in done \
+                    and not _equation_between(chain[-1], n2):
+                chain.append(n2)
             texts = [chosen_text(x) for x in chain]
             if all(texts):
                 out.append({'t': 'para', 'text': join_texts(texts, 'paragraph'), 'blocks': chain})

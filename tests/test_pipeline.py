@@ -1920,3 +1920,20 @@ def test_a_regex_rule_with_groups_applies_only_on_its_pages():
     for bad in ({'find': '(a', 'replace': ''}, {'find': 'a', 'replace': r'\2'}, {'find': 'x*', 'replace': ''}):
         with pytest.raises(R.RuleError):
             R.validate({'id': 'z', 'regex': True, **bad})
+
+
+def test_a_continuation_known_on_one_side_still_joins_and_a_page_preview_keeps_it():
+    """A page rebuilt alone (preview) must not cut a paragraph from its rest: the book-wide links of a changed
+    segment are kept; and a link recorded on one side only still joins the text («the corre-» + «sponding…»)."""
+    from scientific_ocr.application.projection import _preview_block
+    from scientific_ocr.pipeline import markdown
+    def blk(i, text, rel):
+        return {'id': i, 'page': 1, 'kind': 'paragraph', 'chosen': {'type': 'text', 'text': text}, 'relations': rel,
+                'reasons': [], 'review': 'not_needed', 'reading_order': 1, 'excluded': {}, 'source_crop': None,
+                'geometry': {'bbox': [0, 0, 1, 1]}}
+    old = blk('a', 'the acetate anion, the corre-', {'continues_in': 'b'})
+    new = {**blk('a', 'the acetate anion, the corre-', {}), 'auto_hash': 'x', 'decisions': [{'seq': 1}]}
+    assert _preview_block(new, old)['relations']['continues_in'] == 'b'
+    blocks = [blk('a', 'the acetate anion, the corre-', {}), blk('b', 'sponding proton acceptor.', {'continues_from': 'a'})]
+    md = markdown.markdown({'blocks': blocks, 'groups': [], 'entities': [], 'excursus': [], 'source': {}, 'pages': []})
+    assert 'the corresponding proton acceptor.' in md
