@@ -35,8 +35,10 @@ class PageContext:
     picture_boxes: list = field(default_factory=list)
     imaging: object = None                               # ports.PageImaging (injected by the application)
     quick_ocr: object = None                             # ports.QuickOcr (injected; None = no OCR evidence)
+    glyph_shape: object = None                           # ports.GlyphShapes (injected; None = no shape evidence)
     ocr_lang: str = 'ell,eng'
     cross: dict = field(default_factory=dict)            # block id -> cross-reading record (pipeline.crossread)
+    glyph_map: dict = field(default_factory=dict)        # glyph key -> character (pipeline.glyphs; event glyph_map)
     _crop_zoom: float | None = None                      # zoom crops of this page are rendered at (cached)
 
     @classmethod

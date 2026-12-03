@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import config
-from ..adapters import latex_render, lexicon, quick_ocr, specialized
+from ..adapters import glyph_shapes, latex_render, lexicon, quick_ocr, specialized
 from ..adapters import pdf as pdfio
 from ..adapters.event_store import EventError, EventStore, net_changes
 from ..adapters.storage import (
@@ -43,6 +43,7 @@ from ..pipeline import (
     entities,
     excursus,
     fills,
+    glyphs,
     flow,
     furniture,
     glossary,
@@ -160,6 +161,8 @@ def _build(out: Path, log: Log, allow_inference: bool, runner: SpecializedRunner
     lap('entities')
     annotations = _annotations(out, blocks, inp.human, result)
     annotations['spelling'] = _spelling(out, blocks, inp.human)
+    annotations['glyphs'] = glyphs.summary(out, blocks, inp.human.get('glyph_map') or {},
+                                           lambda page, bbox, name: _glyph_crop(out, inp.pdf, page, bbox, name))
     if lex is not None and hasattr(lex, 'save'):
         lex.save()                                        # words learned this build: no dictionary read next time
     lap('spelling')
@@ -316,8 +319,10 @@ def _page_context(out: Path, inp: _Inputs, page: int, versions: dict) -> PageCon
     ctx = PageContext.load(out, inp.pdf, src['sha256'], page, src['page_dims_pt'][str(page)], inp.extraction, versions,
                            inp.human['rules'], imaging=pdfio)
     ctx.quick_ocr = quick_ocr.read
+    ctx.glyph_shape = glyph_shapes.classify
     ctx.ocr_lang = (read_json(out / 'book.json', {}) or {}).get('ocr_lang') or 'ell,eng'
     ctx.cross = {k: v for k, v in inp.crossread.items() if v.get('page') == page}
+    ctx.glyph_map = inp.human.get('glyph_map') or {}
     return ctx
 
 
@@ -567,6 +572,14 @@ def _spelling(out: Path, blocks, human) -> dict:
     """Spelling proposals (pipeline.spelling) with the dictionaries of the book's OCR languages, if installed."""
     langs = (read_json(out / 'book.json', {}) or {}).get('ocr_lang')
     return spelling.check(blocks, lexicon.lexicon(langs), frozenset(human['dismissed']))
+
+
+def _glyph_crop(out: Path, pdf: Path, page: int, bbox, name: str) -> dict:
+    """A symbol glyph's picture (Κανόνες → Σύμβολα), enlarged; made once (the name is its content key)."""
+    dest = out / 'assets' / 'glyphs' / f'{name}.png'
+    if not dest.exists():
+        pdfio.crop(pdf, page, bbox, dest, pad=1.5, zoom=6.0)
+    return {'path': str(dest.relative_to(out))}
 
 
 def _annotations(out: Path, blocks, human, result) -> dict:

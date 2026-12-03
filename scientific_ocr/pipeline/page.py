@@ -25,6 +25,7 @@ from . import engine_json
 from .checks import Evidence, layout_splits, run_text_checks
 from .context import PageContext
 from .coverage import uncovered_ink_regions
+from . import glyphs
 from .fills import is_text
 
 
@@ -67,6 +68,8 @@ def assemble(ctx: PageContext, regions: list[dict], region_index: dict, hidden: 
                        or next((c['text'] for c in b.get('candidates', []) if (c.get('text') or '').strip()), '')}
                       for b in seq if b['id'] in hidden]
     seq = [b for b in seq if b['id'] not in hidden]
+    glyphs.apply(ctx, seq)                             # symbol-font letters the text layer lost (α, β, →)
+    glyphs.second_reading(seq)                         # Greek letters an OCR dropped that the other engine read
     info['layout_splits'] = layout_splits(seq, ctx.width)
     for i, b in enumerate(seq, 1):
         b['reading_order'] = i

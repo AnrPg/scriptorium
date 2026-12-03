@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from .profiles import DEFAULT
 
-GLOBAL = frozenset({'output_profile', 'profile_copy', 'page_remove', 'page_restore', 'page_profile', 'undo', 'redo'})
+GLOBAL = frozenset({'output_profile', 'profile_copy', 'page_remove', 'page_restore', 'page_profile', 'glyph_map', 'undo', 'redo'})
 CARRY = ('copy', 'separate')
 _ALL = float('inf')
 

@@ -5,8 +5,10 @@ Coordinates everywhere: PDF points, origin TOPLEFT, bbox [x0, y0, x1, y1]. Pages
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -100,9 +102,21 @@ def faithful_zoom(pg, zoom: float) -> float:
 
 
 def render_zoom(pdf: Path, page: int, zoom: float = config.RENDER_ZOOM) -> float:
-    """The zoom `crop` will actually use on this page (faithful_zoom), so callers can validate cached crops."""
+    """The zoom `crop` will actually use on this page (faithful_zoom), so callers can validate cached crops.
+    The page's scan density is measured once per file version (opening a 1000-page PDF for every page of every
+    rebuild cost ~10 s)."""
+    nd = _native_dpi_cached(str(pdf), Path(pdf).stat().st_mtime_ns, page)
+    return max(zoom, min(nd, config.OCR_MAX_DPI) / 72) if nd else zoom
+
+
+@functools.lru_cache(maxsize=1)
+def _native_dpis(pdf: str, mtime_ns: int) -> tuple:
     with pymupdf.open(pdf) as doc:
-        return faithful_zoom(doc[page - 1], zoom)
+        return tuple(page_native_dpi(pg) for pg in doc)
+
+
+def _native_dpi_cached(pdf: str, mtime_ns: int, page: int) -> float | None:
+    return _native_dpis(pdf, mtime_ns)[page - 1]
 
 
 def crop(pdf: Path, page: int, bbox, out: Path, pad: float = config.CROP_PAD_PT,
@@ -331,3 +345,65 @@ def paper_tone(png: Path) -> list[float]:
     lum = im @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
     bright = im[lum >= np.percentile(lum, 60)]
     return [round(float(v), 1) for v in np.median(bright, axis=0)]
+
+
+def symbol_text(pdf: Path, page: int, suspicious) -> list[dict]:
+    """The PDF's own text layer (born-digital books) around glyphs `suspicious(font, char)` flags — symbol fonts
+    whose codes are not the characters printed (a «Pi» font draws α for the code \\x01, → for 'n'). One record per
+    text block that has such glyphs: {'bbox', 'text' (the block's text, each such glyph replaced by U+FFFC),
+    'glyphs': [{'i' (index in text), 'font' (subset prefix removed), 'code', 'bbox'}]}. A scan without a text
+    layer has none."""
+    out = []
+    with pymupdf.open(pdf) as doc:
+        names = _glyph_names(doc, doc[page - 1])
+        names_of = lambda f: names.get(f) or next((m for n, m in names.items() if n.startswith(f) and len(f) >= 20), {})
+        # (the text layer cuts a font's name at 24 characters: «MathematicalPi-One-Itali»)
+        for blk in doc[page - 1].get_text('rawdict').get('blocks', []):
+            text, glyphs = [], []
+            for line in blk.get('lines', []):
+                if text and not text[-1].endswith(' '):
+                    text.append(' ')
+                for span in line.get('spans', []):
+                    font = span.get('font', '').split('+')[-1]
+                    for ch in span.get('chars', []):
+                        c = ch['c']
+                        if suspicious(font, c):
+                            glyphs.append({'i': sum(map(len, text)), 'font': font, 'code': c,
+                                           'name': names_of(font).get(ord(c)),
+                                           'bbox': [round(v, 2) for v in ch['bbox']]})
+                            text.append('￼')
+                        else:
+                            text.append(c)
+            if glyphs:
+                out.append({'bbox': [round(v, 2) for v in blk['bbox']], 'text': ''.join(text), 'glyphs': glyphs})
+    return out
+
+
+def _glyph_names(doc, pg) -> dict[str, dict[int, str]]:
+    """font (subset prefix removed) -> {code: glyph name} from each font's /Encoding /Differences. A font present in
+    several subsets on the same page (the text layer does not say which subset a character is from): only the codes
+    every subset names the same way are kept."""
+    out: dict[str, dict[int, str]] = {}
+    for xref, _ext, _typ, base, _name, _enc in pg.get_fonts(full=False):
+        font = base.split('+')[-1]
+        try:
+            kind, val = doc.xref_get_key(xref, 'Encoding')
+            if kind != 'xref':
+                continue
+            diff = doc.xref_get_key(int(val.split()[0]), 'Differences')
+        except Exception:
+            continue
+        if diff[0] != 'array':
+            continue
+        codes, code = {}, None
+        for tok in re.findall(r'\d+|/[^\s/\[\]()<>]+', diff[1]):     # «[1/H11005/H9251 32/space]»
+            if tok.isdigit():
+                code = int(tok)
+            elif tok.startswith('/') and code is not None:
+                codes[code] = tok[1:]
+                code += 1
+        if font in out:
+            out[font] = {k: v for k, v in out[font].items() if codes.get(k) == v}
+        else:
+            out[font] = codes
+    return out

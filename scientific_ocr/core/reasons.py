@@ -156,6 +156,14 @@ REASONS: dict[str, Reason] = {
     'RXNSCRIBE_UNAVAILABLE': R(None, False, 'RxnScribe unavailable', 'RxnScribe μη διαθέσιμο',
                                ('MODEL_UNAVAILABLE', 'warning'), stage='chemistry'),
     # ---- human input
+    'GLYPH_UNMAPPED': R('required', True, 'a symbol-font glyph of the PDF text layer (e.g. a Greek letter) has no decided '
+                        'character, or could not be placed: the engine text lost it', 'Σύμβολο γραμματοσειράς (π.χ. '
+                        'ελληνικό γράμμα) χωρίς απόφαση ή χωρίς θέση στο κείμενο: η μηχανή το έχασε — Κανόνες → Σύμβολα',
+                        finding=('lost_symbol', 'major')),
+    'GREEK_RESTORED': R(None, False, 'Greek letters the engine dropped, restored from the second reading of the same words',
+                        'Ελληνικά γράμματα που έχασε η μηχανή αποκαταστάθηκαν από τη δεύτερη ανάγνωση των ίδιων λέξεων'),
+    'GLYPH_MAPPED': R(None, False, 'symbol-font glyphs restored from the book\'s glyph map',
+                      'Σύμβολα γραμματοσειράς αποκαταστάθηκαν από τον πίνακα συμβόλων του βιβλίου', stage='human'),
     'BOOK_RULE_APPLIED': R(None, False, 'book rule applied (see corrections)', 'Εφαρμόστηκε κανόνας βιβλίου',
                            stage='human'),
     'HUMAN_REPORTED_WRONG': R('required', True, 'reviewer reported this segment as wrong (see note); re-OCR\'d',

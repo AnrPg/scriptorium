@@ -87,6 +87,9 @@ class LibraryService(ServiceBase):
                 'excursus_suggestions': c.get('excursus_suggestions', []), 'document_structure': c.get('document_structure') or {'fixes': [], 'issues': []},
                 'ref_targets': [{'id': t['id'], 'label': t['label'], 'page': t['page'], 'kind': t['kind']}
                                 for t in references.targets(c.get('blocks', []))] if c else [],
+                # symbol glyphs (pipeline.glyphs), with the decisions recorded since the build (shown at once)
+                # (None: the book was built before symbol detection existed — a rebuild brings it)
+                'glyphs': None if c and 'glyphs' not in c else [{**g, 'char': st['glyph_map'].get(g['key'])} for g in c.get('glyphs') or []],
                 'critical': [f for f in c.get('findings', []) if f['severity'] == 'critical'],
                 'built': (c.get('run') or {}).get('built_utc')}
 

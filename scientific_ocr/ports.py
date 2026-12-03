@@ -36,11 +36,17 @@ class PageImaging(Protocol):
     def ink_raster(self, pdf: Path, page: int, zoom: float): ...          # darkest channel: sees coloured print
     def text_metrics(self, png: Path, zoom: float) -> dict | None: ...    # typography measured on the image
     def render_zoom(self, pdf: Path, page: int, zoom: float) -> float: ...  # zoom crops really use (scan density)
+    def symbol_text(self, pdf: Path, page: int, suspicious) -> list: ...   # text layer around symbol-font glyphs
 
 
 class QuickOcr(Protocol):
-    def __call__(self, png: Path, langs: str) -> str | None:
+    def __call__(self, png: Path, langs: str, psm: int = 6) -> str | None:
         """Quick OCR of a small region image (evidence only); None when unavailable."""
+
+
+class GlyphShapes(Protocol):
+    def __call__(self, png: Path, top: int = 3) -> list | None:
+        """[[char, score], …]: which characters a single glyph's image looks like (evidence only); None if unavailable."""
 
 
 class Lexicon(Protocol):
