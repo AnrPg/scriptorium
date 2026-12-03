@@ -318,12 +318,16 @@ class Handler(BaseHTTPRequestHandler):
             b.pop(reserved, None)
         self._json(200, self.app.decide_many(bid, b.pop('blocks', None) or [], b.pop('action', ''), self._actor(), **b))
 
+    @route('POST', r'/api/books/([\w.-]+)/glyphs')
+    def glyphs_set(self, bid):
+        self._json(200, self.app.set_glyphs(bid, self._body().get('items') or [], self._actor()))
+
     @route('POST', r'/api/books/([\w.-]+)/excursus')
     def excursus_add(self, bid):
         p = self._body()
         self._json(200, self.app.set_excursus(bid, p.get('first'), p.get('last'), p.get('pages'), p.get('type') or 'other',
                                               p.get('name') or '', p.get('placement') or 'inplace', None, self._actor(),
-                                              p.get('blocks')))
+                                              p.get('blocks'), continues=p.get('continues') or None))
 
     @route('POST', r'/api/books/([\w.-]+)/excursus/place-type')
     def excursus_place_type(self, bid):
@@ -333,7 +337,7 @@ class Handler(BaseHTTPRequestHandler):
     @route('POST', r'/api/books/([\w.-]+)/excursus/(\w+)')
     def excursus_update(self, bid, xid):
         p = self._body()
-        self._json(200, self.app.update_excursus(bid, xid, self._actor(), **{k: p.get(k) for k in ('first', 'last', 'type', 'name', 'placement')}))
+        self._json(200, self.app.update_excursus(bid, xid, self._actor(), **{k: p.get(k) for k in ('first', 'last', 'type', 'name', 'placement', 'continues')}))
 
     @route('POST', r'/api/books/([\w.-]+)/excursus/(\w+)/remove')
     def excursus_remove(self, bid, xid):
@@ -343,7 +347,8 @@ class Handler(BaseHTTPRequestHandler):
     def excursus_accept(self, bid, key):
         p = self._body()
         self._json(200, self.app.accept_excursus_suggestion(bid, key, p.get('type') or 'other', p.get('name') or '',
-                                                            p.get('placement') or 'inplace', self._actor()))
+                                                            p.get('placement') or 'inplace', self._actor(),
+                                                            continues=p.get('continues') or None))
 
     @route('POST', r'/api/books/([\w.-]+)/undo')
     def undo(self, bid):

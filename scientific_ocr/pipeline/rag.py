@@ -31,12 +31,13 @@ from . import glossary, reading, tables
 _BR = re.compile(r'<br\s*/?>', re.I)
 _SUP = re.compile(r'<sup>(.*?)</sup>', re.I | re.S)
 _SUB = re.compile(r'<sub>(.*?)</sub>', re.I | re.S)
+_EMPH_FORMULA = re.compile(r'\*{1,2}((?<!\\)\$[^$\n]+?(?<!\\)\$)\*{1,2}')
 _LINE_HYPHEN = re.compile(r'(\w)[-‐]\n(\w)')
 _HEADING_MARKS = re.compile(r'^#+\s*')
 _SENTENCE_END = re.compile(r'(?<=[.;!?·…])\s+(?=[«"(\[]?[A-ZΑ-ΩΆΈΉΊΌΎΏ0-9])')
 # headings that label a box or element (pipeline.sections: «Ερώτηση 1-2», a box's sub-heading) are not sections:
 # they lead their paragraph and never open a chunk or enter the heading path
-BOX_LABEL_SOURCES = {'labelled_element', 'box_heading'}
+BOX_LABEL_SOURCES = reading.BOX_LABEL_SOURCES
 
 
 # ---------------------------------------------------------------- text
@@ -224,6 +225,9 @@ def units(c: dict, profile: dict, pages: set | None = None) -> list[dict]:
                 term, d = clean(term, True)[0], clean(d, strip)[0]
                 put({'t': 'definition', 'term': term, 'definition': d, 'glossary': gl['name'],
                      'text': definition_text(term, d), 'pages': pages(n), 'ids': ids(n), 'terms': [term], 'labels': []})
+            continue
+        if t == 'box_start' and n.get('excursus'):        # an excursus at the end of its section (pipeline.reading):
+            flush_held(all_=True)                         # the section's picture captions come before it
             continue
         if t == 'heading' and gl['in']:
             gl['in'] = False                              # a title of the book again: the glossary has ended

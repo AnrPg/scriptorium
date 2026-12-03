@@ -15,7 +15,7 @@ GROUP_TYPES = {'labelled_box': 'Αριθμημένο πλαίσιο', 'example':
 EXCURSUS_TYPES = {'history': 'Ιστορικό σημείωμα', 'application': 'Εφαρμογές / καθημερινή ζωή',
                   'other_science': 'Παράρτημα άλλης επιστήμης', 'appendix': 'Παράρτημα / επιπλέον πληροφορίες',
                   'biography': 'Βιογραφία', 'other': 'Άλλη παρέκβαση'}
-EXCURSUS_PLACEMENTS = {'inplace': 'Στη θέση της (σε πλαίσιο)', 'chapter_end': 'Στο τέλος του κεφαλαίου',
+EXCURSUS_PLACEMENTS = {'inplace': 'Στο τέλος της ενότητας (πριν τον επόμενο τίτλο)', 'chapter_end': 'Στο τέλος του κεφαλαίου',
                        'book_end': 'Στο τέλος του βιβλίου', 'remove': 'Εκτός εξόδου'}
 # group type -> entity type, for groups that ARE an entity of the taxonomy
 GROUP_ENTITY = {'example': 'example', 'exercise': 'exercise', 'definition': 'definition', 'question': 'question',

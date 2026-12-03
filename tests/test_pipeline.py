@@ -1656,6 +1656,57 @@ def test_an_excursus_of_several_pages_is_suggested_read_in_its_own_flow_and_plac
                 'book_end': joined < enzymes < note}[placement]
 
 
+def test_an_excursus_never_interrupts_the_course_text_it_goes_before_the_next_title():
+    """'inplace' = the end of its section: after the joined course paragraph AND after the rest of the section's
+    text, right before the next title (like a picture's caption) — never between two course sentences."""
+    from scientific_ocr.pipeline import excursus, flow, markdown
+    blocks = _excursus_book()
+    blocks.insert(6, {**blocks[5], 'id': 'c2b', 'chosen': {'type': 'text', 'text': 'Η αλληλουχία ορίζει τη δομή.'}})
+    ex = excursus.annotate(blocks, [{'id': 'X1', 'type': 'history', 'first': 'xh', 'last': 'x2', 'placement': 'inplace'}], {})
+    flow.annotate(blocks)
+    md = markdown.markdown({'blocks': blocks, 'groups': [], 'entities': [], 'excursus': ex, 'source': {}, 'pages': []})
+    assert md.index('αμινοξέα που συνδέονται') < md.index('Η αλληλουχία') < md.index('Πάουλινγκ') < md.index('Ένζυμα')
+
+
+def test_an_excursus_in_parts_reads_as_one_after_its_first_part():
+    """Course text interrupts an excursus, which resumes on a later page: the later part CONTINUES the first. They
+    read as one excursus (one box, the sentence cut at the end of part 1 joined with part 2, the first part's
+    placement) and the course text that lay between them is course text again."""
+    from scientific_ocr.pipeline import excursus, flow, markdown
+    def blk(i, page, text, kind='paragraph'):
+        return {'id': i, 'page': page, 'kind': kind, 'chosen': {'type': 'text', 'text': text}, 'relations': {'captions': []},
+                'reasons': [], 'review': 'not_needed', 'reading_order': 1, 'excluded': {}, 'source_crop': None}
+    blocks = [blk('h', 1, 'Πρωτεΐνες', 'heading'), blk('c1', 1, 'Οι πρωτεΐνες είναι πολυμερή.'),
+              blk('a1', 2, 'Ο Πάουλινγκ πρότεινε ότι η έλικα'), blk('c2', 3, 'Τα αμινοξέα έχουν πλευρικές αλυσίδες.'),
+              blk('b1', 4, 'σταθεροποιείται με δεσμούς υδρογόνου.'), blk('c3', 4, 'Η δομή καθορίζει τη λειτουργία.'),
+              blk('h2', 5, 'Ένζυμα', 'heading'), blk('c4', 5, 'Τα ένζυμα καταλύουν αντιδράσεις.')]
+    own = [{'id': 'A', 'type': 'history', 'first': 'a1', 'last': 'a1', 'placement': 'inplace'},
+           {'id': 'B', 'type': 'other', 'first': 'b1', 'last': 'b1', 'placement': 'book_end', 'continues': 'A'}]
+    ex = {x['id']: x for x in excursus.annotate(blocks, own, {})}
+    assert ex['A']['parts'] == ['B'] and ex['B']['root'] == 'A' and ex['B']['placement'] == 'inplace'
+    flow.annotate(blocks)
+    r = {b['id']: b['relations'] for b in blocks}
+    assert r['a1']['continues_in'] == 'b1' and r['b1']['continues_strand'] == 'x:A'      # one strand
+    md = markdown.markdown({'blocks': blocks, 'groups': [], 'entities': [], 'excursus': list(ex.values()), 'source': {}, 'pages': []})
+    assert md.count('<aside') == 1 and 'η έλικα σταθεροποιείται' in md
+    assert md.index('πολυμερή') < md.index('πλευρικές') < md.index('λειτουργία') < md.index('Πάουλινγκ') < md.index('Ένζυμα')
+
+
+def test_an_equation_inside_a_paragraph_keeps_its_place():
+    """«… is given by $$E$$ where E is …»: the sentence runs through the formula. The parts are never joined around
+    it (which would move the formula after the paragraph): text, formula, text, in the book's order."""
+    from scientific_ocr.pipeline import flow, markdown
+    def blk(i, text, kind='paragraph', ctype='text'):
+        ch = {'type': ctype, 'text': text} if ctype == 'text' else {'type': 'latex', 'latex': text}
+        return {'id': i, 'page': 1, 'kind': kind, 'chosen': ch, 'relations': {'captions': []}, 'reasons': [],
+                'review': 'not_needed', 'reading_order': 1, 'excluded': {}, 'source_crop': None}
+    blocks = [blk('p1', 'The energy is given by'), blk('eq', 'E = mc^2', 'math', 'latex'), blk('p2', 'where m is the mass.')]
+    flow.annotate(blocks)
+    assert 'interrupted_by' not in blocks[2]['relations'] or 'eq' not in blocks[2]['relations']['interrupted_by']
+    md = markdown.markdown({'blocks': blocks, 'groups': [], 'entities': [], 'excursus': [], 'source': {}, 'pages': []})
+    assert md.index('given by') < md.index('E = mc^2') < md.index('where m')
+
+
 def test_categorised_segments_are_inserts_and_continue_inside_their_own_box():
     """A question box (any special category) is an insert by default: the course paragraph it interrupts
     continues past it, and the question's own text continues inside the box."""

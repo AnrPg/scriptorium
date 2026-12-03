@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import re
 
-from ..core.model import CAPTIONABLE_KINDS, FIGURE_KINDS, chosen_text, in_output, in_reader_output
+from ..core.model import CAPTIONABLE_KINDS, EQUATION_KINDS, FIGURE_KINDS, chosen_text, in_output, in_reader_output
 from . import tables
 from ..core.vocabulary import entity_label, family_of
 from .entities import excluded_blocks, is_captioned_visual
@@ -71,6 +71,7 @@ def nodes(c: dict, pages: set | None = None, options: dict | None = None) -> lis
     blocks = [b for b in c['blocks'] if in_reader_output(b) and b.get('flow') != 'furniture'
               and (pages is None or b['page'] in pages) and b['id'] not in gone
               and b['relations'].get('caption_for') not in gone and b['relations'].get('caption_for') not in omitted]
+    blocks = _parts_together(blocks, exc)
     by_id = {b['id']: b for b in blocks}
     pos = {b['id']: i for i, b in enumerate(blocks)}
     boxes = _boxes(c, pos, blocks)
@@ -79,7 +80,11 @@ def nodes(c: dict, pages: set | None = None, options: dict | None = None) -> lis
         starts.setdefault(g['first'], []).append(g)
         ends.setdefault(g['last'], []).append(g)
     for x in exc.values():                               # an excursus box encloses the groups inside it
-        mem = [m for m in x.get('members') or [] if m in pos]
+        if x.get('root') in exc:
+            continue                                     # a later part: inside its first part's box
+        mem = [m for xid in [x['id']] + [p for p in x.get('parts') or [] if p in exc]
+               for m in exc[xid].get('members') or [] if m in pos]
+        mem.sort(key=pos.get)
         if mem:
             box = {'first': mem[0], 'last': mem[-1], 'type': 'excursus', 'name': x.get('name') or '', 'figure': False,
                    'captions': [], 'excursus': x}
@@ -100,9 +105,11 @@ def nodes(c: dict, pages: set | None = None, options: dict | None = None) -> lis
             pass                                          # the caption of a whole group: rendered at its end
         elif b['kind'] == 'caption' and b['relations'].get('caption_for') in by_id:
             pass                                          # rendered inside its figure
-        elif b['relations'].get('continues_in') and not b['relations'].get('continues_from'):
+        elif b['relations'].get('continues_in') and (not b['relations'].get('continues_from')
+                                                     or _equation_between(by_id.get(b['relations']['continues_from']), b)):
             chain = [b]
-            while (nxt := by_id.get(chain[-1]['relations'].get('continues_in'))) and nxt['id'] not in done:
+            while (nxt := by_id.get(chain[-1]['relations'].get('continues_in'))) and nxt['id'] not in done \
+                    and not _equation_between(chain[-1], nxt):
                 chain.append(nxt)
             texts = [chosen_text(x) for x in chain]
             if all(texts):
@@ -118,6 +125,15 @@ def nodes(c: dict, pages: set | None = None, options: dict | None = None) -> lis
         else:
             out.append(_node(b, by_id))
         _close(b)
+
+    def _equation_between(a, z) -> bool:
+        """A display formula lies between two parts of a paragraph: the sentence runs THROUGH it («…is given by
+        $$…$$ where x is…»), so the parts are not joined around it — formula and text stay in the book's order (an
+        equation is part of the text, never an insert moved out of the way)."""
+        if a is None or a['id'] not in pos or z['id'] not in pos:
+            return False
+        return any(_is_equation(m) and m.get('excursus') == a.get('excursus')
+                   for m in blocks[pos[a['id']] + 1:pos[z['id']]])
 
     def _close(b):
         for g in ends.get(b['id'], []):
@@ -138,28 +154,78 @@ def nodes(c: dict, pages: set | None = None, options: dict | None = None) -> lis
     return _move_to_unit_end(out, move, opt.get('images', 'keep'), int(opt.get('unit_level') or 1), c) if move else out
 
 
+def _is_equation(b) -> bool:
+    """A display formula of the text (not one the reviewer or the layout made a captioned figure)."""
+    return (b['kind'] in EQUATION_KINDS or b['chosen'].get('type') == 'latex') and not b['relations'].get('captions')
+
+
+def _parts_together(blocks: list[dict], exc: dict) -> list[dict]:
+    """The later parts of an excursus (pipeline.excursus: course text interrupted it, it resumes further on) read
+    right after its first part: their segments are moved there, so the excursus is one stretch (one box, its
+    sentences joined across the interruption) and the course text that lay between follows it."""
+    roots = {xid: x for xid, x in exc.items() if x.get('parts')}
+    if not roots:
+        return blocks
+    move = {}
+    for r in roots.values():
+        for xid in r['parts']:
+            for m in (exc.get(xid) or {}).get('members') or ():
+                move[m] = r['id']
+    present = {b['id'] for b in blocks}
+    anchor = {}                                          # root -> its last member present here (parts follow it)
+    for r in roots.values():
+        mem = [m for m in r.get('members') or () if m in present]
+        if mem:
+            anchor[r['id']] = mem[-1]
+    tail = {rid: [] for rid in anchor}
+    for b in blocks:
+        rid = move.get(b['id'])
+        if rid in tail:
+            tail[rid].append(b)
+    out = []
+    for b in blocks:
+        if move.get(b['id']) in tail:
+            continue
+        out.append(b)
+        for rid, last in anchor.items():
+            if b['id'] == last:
+                out.extend(tail[rid])
+    return out
+
+
 def _place_excursus(nodes_: list[dict], level: int) -> list[dict]:
-    """Excursus boxes placed by the reviewer's choice (pipeline.excursus): 'inplace' stays where it is (the course
-    paragraph it interrupted is already joined around it); 'chapter_end' goes before the next heading of level <=
-    `level` (the end of the unit); 'book_end' after everything, in book order."""
-    out, book_end, chapter, span = [], [], [], None
+    """An excursus never interrupts the course text (pipeline.excursus): its box goes, by the reviewer's choice,
+    to the end of its SECTION ('inplace': right before the next title of the book, like a picture's caption), to the
+    end of its chapter ('chapter_end': before the next heading of level <= `level`), or after everything
+    ('book_end'), in book order. A box's own titles (labels of examples, questions) are not section titles."""
+    out, book_end, chapter, section, span = [], [], [], [], None
     for n in nodes_:
         if span is not None:
             span['nodes'].append(n)
             if n['t'] == 'box_end' and n.get('excursus') == span['id']:
-                (book_end if span['placement'] == 'book_end' else chapter).extend(span['nodes'])
+                {'book_end': book_end, 'chapter_end': chapter}.get(span['placement'], section).extend(span['nodes'])
                 span = None
             continue
-        if n['t'] == 'box_start' and n.get('placement') in ('chapter_end', 'book_end'):
+        if n['t'] == 'box_start' and n.get('placement') in ('inplace', 'chapter_end', 'book_end'):
             span = {'id': n['excursus'], 'placement': n['placement'], 'nodes': [n]}
             continue
-        if n['t'] == 'heading' and n.get('level', 9) <= level and chapter and not n.get('generated'):
-            out.extend(chapter)
-            chapter = []
+        if n['t'] == 'heading' and not n.get('generated') and not _box_label(n):
+            out.extend(section)
+            section = []
+            if n.get('level', 9) <= level:
+                out.extend(chapter)
+                chapter = []
         out.append(n)
     if span is not None:                                  # unterminated (filtered end): keep it where it is
         out.extend(span['nodes'])
-    return out + chapter + book_end
+    return out + section + chapter + book_end
+
+
+BOX_LABEL_SOURCES = {'labelled_element', 'box_heading'}      # pipeline.sections: titles of boxes, not of sections
+
+
+def _box_label(n: dict) -> bool:
+    return any(b.get('heading_level_source') in BOX_LABEL_SOURCES for b in n.get('blocks') or ())
 
 
 def _entity_routes(ents: list[dict], move: set) -> dict[str, str]:

@@ -79,7 +79,7 @@ def strand_of(b: dict, boxes: dict) -> str:
     box = boxes.get(b['id']) if b.get('flow_override') != 'main' else None
     if box:
         return box
-    return f'x:{b["excursus"]}' if b.get('excursus') else 'main'
+    return f'x:{b.get("excursus_root") or b["excursus"]}' if b.get('excursus') else 'main'   # parts: one strand
 
 
 def annotate(blocks: list[dict], inserts: frozenset = frozenset(), boxes: dict | None = None):
@@ -125,8 +125,8 @@ def annotate(blocks: list[dict], inserts: frozenset = frozenset(), boxes: dict |
                     continue
                 k = strand_of(x, boxes)
                 if k == key:
-                    if x.get('flow') == 'insert':
-                        breaks.append(x['id'])
+                    if x.get('flow') == 'insert' and x['kind'] not in EQUATION_KINDS:   # a formula is part of the
+                        breaks.append(x['id'])                                         # text: it interrupts nothing
                 elif k not in seen:
                     seen.add(k)
                     breaks.append(('excursus:' + k[2:]) if k.startswith('x:') else ('box:' + k[2:]) if k != 'main' else 'course')

@@ -9,8 +9,12 @@ Consequences (other stages):
   * reading flow (pipeline.flow): an excursus is its own STRAND — a paragraph of the course text interrupted by four
     pages of excursus continues the course paragraph before it, not the excursus' last text, and text inside the
     excursus continues text of the same excursus;
-  * outputs (pipeline.reading): in place (a box), at the end of the chapter, at the end of the book, or left out —
-    the interrupted course paragraph is joined in every case.
+  * outputs (pipeline.reading): never inside the course text — at the end of its section (right before the next
+    title, like a picture's caption: 'inplace'), at the end of the chapter, at the end of the book, or left out;
+    the interrupted course paragraph is joined in every case;
+  * parts: an excursus that course text interrupts and that resumes later (pages later, too) is marked as parts —
+    each later part `continues` the previous one; they read as one (one strand, one box, the first part's
+    placement), the later parts right after the first (_link_parts).
 
 Suggestions: a course paragraph that stops mid-sentence and resumes (lowercase) only after one or more pages
 whose text does not continue it marks the pages between as a likely excursus.
@@ -81,6 +85,7 @@ def annotate(blocks: list[dict], excursus: list[dict], merged_into: dict[str, st
     one that overlaps an excursus already made, or the reviewer's own with the same id, is left out."""
     for b in blocks:
         b.pop('excursus', None)
+        b.pop('excursus_root', None)
     flow = _flowing(blocks)
     by_id = {b['id']: b for b in flow}
     out = []
@@ -109,7 +114,36 @@ def annotate(blocks: list[dict], excursus: list[dict], merged_into: dict[str, st
         out.append({**_public(x), 'members': members, 'pages': sorted({by_id[m]['page'] for m in members}),
                     'first_id': flow[a]['id'], 'last_id': flow[z]['id'], 'broken': False})
     out.sort(key=lambda e: (e['pages'][0] if e['pages'] else 1e9))
+    _link_parts(out, by_id)
     return out
+
+
+def _link_parts(out: list[dict], by_id: dict) -> None:
+    """An excursus interrupted by course text and resumed further on (even pages later) is ONE excursus in PARTS:
+    the later part names the part it continues (`continues`). Every part takes the placement of the first (its
+    `root`); the root lists its `parts` in book order; members of every part carry `excursus_root`, the strand
+    they read in (pipeline.flow: a sentence cut at the end of part 1 continues in part 2). A link to an unknown,
+    later or broken part, or one that would make a loop, is ignored (`continues_broken`)."""
+    by_x = {x['id']: x for x in out}
+    order = {x['id']: i for i, x in enumerate(out)}
+    for x in out:
+        prev = by_x.get(x.get('continues'))
+        if x.get('continues') and (prev is None or prev['broken'] or x['broken'] or order[prev['id']] >= order[x['id']]):
+            x['continues_broken'] = True
+    def root(x, seen=()):
+        prev = by_x.get(x.get('continues')) if not x.get('continues_broken') else None
+        return x if prev is None or prev['id'] in seen else root(prev, seen + (x['id'],))
+    for x in out:
+        r = root(x)
+        if r is not x:
+            x['root'], x['placement'] = r['id'], r['placement']
+            r.setdefault('parts', []).append(x['id'])
+    for x in out:
+        if x.get('parts'):
+            for xid in [x['id']] + x['parts']:
+                for m in by_x[xid]['members']:
+                    if m in by_id:
+                        by_id[m]['excursus_root'] = x['id']
 
 
 def _overlaps(excursus, a, z, merged_into, by_id, flow) -> bool:
@@ -128,6 +162,8 @@ def _public(x: dict) -> dict:
            'first': x.get('first'), 'last': x.get('last')}
     if x.get('source'):
         out['source'], out['entity'] = x['source'], x.get('entity')
+    if x.get('continues'):
+        out['continues'] = x['continues']
     return out
 
 

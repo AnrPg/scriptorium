@@ -12,6 +12,15 @@ const START_KEY = (book) => `ocr.excursusStart.${book}`;
 export const excTypeName = (t) => (S.meta.excursus_types || {})[t] || t || 'Παρέκβαση';
 export const excName = (x) => x ? (x.name ? `${excTypeName(x.type)} «${x.name}»` : excTypeName(x.type)) : '';
 export const placementName = (p) => (S.meta.excursus_placements || {})[p] || p;
+const pagesOf = (x) => x.pages?.length ? x.pages[0] + (x.pages.length > 1 ? '–' + x.pages[x.pages.length - 1] : '') : '?';
+// a part of an excursus in parts (pipeline.excursus): «μέρος 2/3»
+export const partOf = (x) => {
+  if (!x) return null;
+  const root = x.root ? excursusById(x.root) : x;
+  if (!root?.parts?.length) return null;
+  return { n: x.root ? root.parts.indexOf(x.id) + 2 : 1, of: root.parts.length + 1, root };
+};
+const partLabel = (x) => { const p = partOf(x); return p ? ` (μέρος ${p.n}/${p.of})` : ''; };
 
 // built excursus (members known) or, while the book waits for a rebuild, the one the reviewer just marked
 export const excursusById = (id) => (S.book.excursus || []).find(x => x.id === id) || (S.book.excursus_marked || []).find(x => x.id === id);
@@ -34,7 +43,7 @@ export function cancelStart() { setStart(null); renderWorkspace(); }
 export function endHere(blk) {
   const st = pendingStart();
   if (!st) return;
-  excursusDialog({ first: st.id, last: blk.id }, `σ. ${Math.min(st.page, blk.page)}–${Math.max(st.page, blk.page)}`, () => setStart(null));
+  excursusDialog({ first: st.id, last: blk.id, page: Math.min(st.page, blk.page) }, `σ. ${Math.min(st.page, blk.page)}–${Math.max(st.page, blk.page)}`, () => setStart(null));
 }
 
 // type, name and placement: one dialog for every way of marking
@@ -44,12 +53,27 @@ export function excursusDialog(target, where, done, existing) {
   const placeSel = h('select', {}, places.map(([k, v]) => h('option', { value: k }, v)));
   const name = h('input', { type: 'text', placeholder: 'π.χ. Ο Πάουλινγκ και η α-έλικα (προαιρετικό)', value: existing?.name || '' });
   typeSel.value = existing?.type || 'history'; placeSel.value = existing?.placement || 'inplace';
+  // PARTS: course text interrupted the excursus and it resumes here — this part continues an earlier one
+  const page0 = existing?.pages?.[0] ?? target.page ?? 1e9;
+  const earlier = (S.book.excursus || []).filter(x => x.id !== existing?.id && !x.broken && (x.pages?.[x.pages.length - 1] ?? 0) <= page0)
+    .sort((a, b) => (b.pages?.[b.pages.length - 1] ?? 0) - (a.pages?.[a.pages.length - 1] ?? 0));
+  const contSel = h('select', {}, h('option', { value: '' }, '— όχι, είναι νέα παρέκβαση'),
+    earlier.map(x => h('option', { value: x.id }, `${excName(x)} · σ. ${pagesOf(x)}`)));
+  contSel.value = existing?.continues || '';
+  const sync = () => { const on = !!contSel.value; typeSel.disabled = placeSel.disabled = on; };
+  contSel.onchange = sync; sync();
   modal(existing ? `Παρέκβαση · ${where}` : `Νέα παρέκβαση · ${where}`, h('div', { class: 'col' },
     h('p', { class: 'small mut' }, 'Ό,τι υπάρχει από το πρώτο έως το τελευταίο τμήμα ανήκει στην παρέκβαση, σε όσες σελίδες κι αν εκτείνεται. '
       + 'Διαβάζεται σε δική της ροή: η παράγραφος του κυρίως κειμένου που διακόπηκε συνεχίζει μετά από αυτήν και στην έξοδο εμφανίζεται ενωμένη.'),
-    h('label', {}, 'Τύπος ', typeSel), h('label', {}, 'Όνομα ', name), h('label', {}, 'Στην έξοδο ', placeSel)),
+    earlier.length || existing?.continues ? h('label', { title: 'Όταν κυρίως κείμενο διακόπτει την παρέκβαση και αυτή συνεχίζει πιο κάτω (και σε άλλη σελίδα): '
+      + 'τα μέρη διαβάζονται ως μία παρέκβαση — μία ροή, ένα πλαίσιο, η θέση του 1ου μέρους — και το κείμενο ανάμεσα μένει κυρίως κείμενο.' },
+      'Συνέχεια της ', contSel) : null,
+    h('label', {}, 'Τύπος ', typeSel), h('label', {}, 'Όνομα ', name), h('label', {}, 'Στην έξοδο ', placeSel),
+    h('p', { class: 'small mut' }, 'Η παρέκβαση δεν διακόπτει ποτέ το κυρίως κείμενο: «Στο τέλος της ενότητας» = αμέσως πριν τον επόμενο τίτλο (όπως οι λεζάντες εικόνων). '
+      + 'Ένα μέρος που συνεχίζει άλλη παρέκβαση παίρνει τον τύπο και τη θέση της.')),
     [{ label: 'Άκυρο' }, { label: existing ? 'Αποθήκευση' : 'Σήμανση', cls: 'primary', run: async () => {
-      const body = { type: typeSel.value, name: name.value, placement: placeSel.value, ...target };
+      const body = { type: typeSel.value, name: name.value, placement: placeSel.value, continues: contSel.value || (existing?.continues ? '' : undefined), ...target };
+      delete body.page;
       const url = existing ? `${B(S.book.id)}/excursus/${existing.id}` : target.key ? `${B(S.book.id)}/excursus-suggestions/${target.key}/accept` : `${B(S.book.id)}/excursus`;
       await act(() => api(url, { body }), existing ? 'Η παρέκβαση ενημερώθηκε' : 'Η παρέκβαση σημειώθηκε');
       if (done) done();
@@ -73,19 +97,21 @@ export function excursusEditor(blk) {
     h('div', { class: 'small mut' }, 'Παρέκβαση = σελίδες ή τμήματα που παρεμβάλλονται στο κυρίως κείμενο (ιστορικό σημείωμα, εφαρμογές, παράρτημα άλλης επιστήμης…). '
       + 'Ορίζεται με το πρώτο και το τελευταίο της τμήμα· μπορεί να εκτείνεται σε πολλές σελίδες.'),
     x ? h('div', { class: 'actions' },
-      h('button', { onclick: () => excursusDialog({}, `σ. ${(x.pages || []).join('–') || '?'}`, null, x) }, 'Τύπος / όνομα / θέση…'),
+      partOf(x) ? h('span', { class: 'small mut grow' }, x.root ? `Μέρος ${partOf(x).n}/${partOf(x).of}: συνεχίζει «${excName(partOf(x).root)}» (σ. ${pagesOf(partOf(x).root)})`
+        : `Σε ${partOf(x).of} μέρη: συνεχίζει σε σ. ${x.parts.map(id => pagesOf(excursusById(id) || {})).join(', ')}`) : null,
+      h('button', { onclick: () => excursusDialog({}, `σ. ${(x.pages || []).join('–') || '?'}`, null, x) }, x.root ? 'Συνέχεια / όνομα…' : 'Τύπος / όνομα / θέση / συνέχεια…'),
       h('button', { onclick: () => act(() => api(`${B(S.book.id)}/excursus/${x.id}`, { body: { first: blk.id } }), 'Νέα αρχή παρέκβασης') }, 'Αρχίζει εδώ'),
       h('button', { onclick: () => act(() => api(`${B(S.book.id)}/excursus/${x.id}`, { body: { last: blk.id } }), 'Νέο τέλος παρέκβασης') }, 'Τελειώνει εδώ'),
       h('button', { class: 'ghost danger', onclick: () => act(() => api(`${B(S.book.id)}/excursus/${x.id}/remove`, { body: {} }), 'Η παρέκβαση αφαιρέθηκε') }, 'Δεν είναι παρέκβαση'))
     : h('div', { class: 'actions' },
       st && st.id !== blk.id ? h('button', { class: 'primary', onclick: () => endHere(blk) }, `Τέλος παρέκβασης εδώ (αρχή σ. ${st.page})`) : null,
       h('button', { onclick: () => startHere(blk) }, st ? 'Νέα αρχή εδώ' : 'Αρχή παρέκβασης εδώ'),
-      h('button', { onclick: () => excursusDialog({ first: blk.id, last: blk.id }, `σ. ${blk.page}`) }, 'Μόνο αυτό το τμήμα…'),
-      h('button', { onclick: () => excursusDialog({ pages: [blk.page, blk.page] }, `σ. ${blk.page}`) }, 'Όλη η σελίδα…')));
+      h('button', { onclick: () => excursusDialog({ first: blk.id, last: blk.id, page: blk.page }, `σ. ${blk.page}`) }, 'Μόνο αυτό το τμήμα…'),
+      h('button', { onclick: () => excursusDialog({ pages: [blk.page, blk.page], page: blk.page }, `σ. ${blk.page}`) }, 'Όλη η σελίδα…')));
 }
 export const excursusValue = (blk) => {
   const x = excursusOf(blk), st = pendingStart();
-  if (x) return h('span', {}, h('span', { class: 'chip exc', title: `${placementName(x.placement)} · σ. ${(x.pages || []).join(', ')}` }, `⧉ ${excName(x)}`.slice(0, 40)),
+  if (x) return h('span', {}, h('span', { class: 'chip exc', title: `${placementName(x.placement)} · σ. ${(x.pages || []).join(', ')}` }, `⧉ ${excName(x.root ? excursusById(x.root) || x : x)}`.slice(0, 40) + partLabel(x)),
     x.source === 'entity' ? h('span', { class: 'mut small' }, ' αυτόματα, από την κατηγορία') : null);
   return h('span', { class: 'mut' }, st ? `όχι · σήμανση σε εξέλιξη από σ. ${st.page}` : 'όχι');
 };
@@ -115,7 +141,7 @@ export function excursusChip(b) {
   const x = excursusOf(b);
   if (!x) return null;
   const first = (x.first_id || x.first) === b.id;
-  return h('span', { class: 'chip exc', title: `Παρέκβαση: ${excName(x)} · ${placementName(x.placement)}` }, first ? `⧉ ${excName(x).slice(0, 24)}` : '⧉');
+  return h('span', { class: 'chip exc', title: `Παρέκβαση: ${excName(x)}${partLabel(x)} · ${placementName(x.placement)}` }, first ? `⧉ ${excName(x.root ? excursusById(x.root) || x : x).slice(0, 24)}${partLabel(x)}` : '⧉');
 }
 
 // ---------------------------------------------------------------- book: list of excursus + suggestions
@@ -128,8 +154,10 @@ export function excursusCard() {
     h('p', { class: 'small mut' }, 'Σελίδες ή τμήματα που παρεμβάλλονται στο κυρίως κείμενο. Σήμανση: από το τμήμα (Ιδιότητες → Παρέκβαση), από πολλαπλή επιλογή ή από την καρτέλα «Σελίδες».'),
     types.length ? h('div', { class: 'row small' }, 'Θέση για όλες:', types.map(t => h('span', { class: 'row' }, h('b', {}, excTypeName(t)),
       Object.entries(S.meta.excursus_placements || {}).map(([k, v]) => h('button', { class: 'small ghost', onclick: () => act(() => api(`${B(book.id)}/excursus/place-type`, { body: { type: t, placement: k } }), `${excTypeName(t)}: ${v}`) }, v))))) : null,
-    list.map(x => h('div', { class: 'list-item' + (x.broken ? ' bad' : '') },
-      h('span', { class: 'chip exc' }, '⧉'), h('span', { class: 'grow' }, h('b', {}, excName(x)), ` · σ. ${x.pages.length ? x.pages[0] + (x.pages.length > 1 ? '–' + x.pages[x.pages.length - 1] : '') : '?'} · ${x.members.length} τμήματα`,
+    [...list].sort((a, b) => ((a.root ? list.findIndex(y => y.id === a.root) : list.indexOf(a)) - (b.root ? list.findIndex(y => y.id === b.root) : list.indexOf(b))) || ((partOf(a)?.n || 1) - (partOf(b)?.n || 1)))
+    .map(x => h('div', { class: 'list-item' + (x.broken ? ' bad' : '') + (x.root ? ' exc-part' : ''), style: x.root ? { marginLeft: '20px' } : null },
+      h('span', { class: 'chip exc' }, x.root ? '↳' : '⧉'), h('span', { class: 'grow' }, h('b', {}, x.root ? `μέρος ${partOf(x)?.n || '?'}` : excName(x) + partLabel(x)), ` · σ. ${pagesOf(x)} · ${x.members.length} τμήματα`,
+        x.continues_broken ? h('span', { class: 'badge-bad' }, ' η συνέχεια δεν ισχύει (το προηγούμενο μέρος λείπει ή είναι μετά)') : null,
         x.source === 'entity' ? h('span', { class: 'mut', title: 'Από την κατηγορία του τμήματος (ιστορική αναδρομή / βιογραφία). «Αλλαγή…» την κάνει δική σου· «Αφαίρεση» την απορρίπτει.' }, ' · αυτόματα, από την κατηγορία') : null,
         x.broken ? h('span', { class: 'badge-bad' }, ' τα άκρα δεν βρέθηκαν') : null),
       h('span', { class: 'small mut' }, placementName(x.placement)),
