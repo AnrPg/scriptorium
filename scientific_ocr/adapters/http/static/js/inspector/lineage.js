@@ -79,12 +79,17 @@ export function moveInReadingOrder(id, where) {
 }
 // A caption belongs to its figure and is rendered inside it wherever the figure is: dragging it only reorders the
 // parts of that figure's caption (title/text); anywhere else it would have no effect, so it is explained instead.
-export function dropInReadingOrder(id, target, before) {
+/** A caption follows its figure: it is never dropped away from it (false + a message). */
+export function captionMayGo(id, target) {
   const d = S.page.blocks.find(x => x.id === id), fig = d && d.kind === 'caption' && d.relations?.caption_for;
   if (fig && !(target.id === fig || target.relations?.caption_for === fig)) {
     toast('Η λεζάντα ακολουθεί το σχήμα της. Για άλλη θέση μετακίνησε το σχήμα· για άλλο σχήμα χρησιμοποίησε «Λεζάντα» στο τμήμα.', { error: true });
-    return;
+    return false;
   }
+  return true;
+}
+export function dropInReadingOrder(id, target, before) {
+  if (!captionMayGo(id, target)) return;
   return moveInReadingOrder(id, before ? { before: target.id } : { after: target.id });
 }
 export function moveBySteps(id, delta) {

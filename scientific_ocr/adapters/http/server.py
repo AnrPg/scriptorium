@@ -405,7 +405,8 @@ class Handler(BaseHTTPRequestHandler):
     @route('POST', r'/api/books/([\w.-]+)/segments/move')
     def move_segments(self, bid):
         b = self._body()
-        self._json(200, self.app.move_segments(bid, b.get('blocks') or [], b.get('after'), b.get('before'), self._actor()))
+        self._json(200, self.app.move_segments(bid, b.get('blocks') or [], b.get('after'), b.get('before'), self._actor(),
+                                               with_groups=bool(b.get('with_groups'))))
 
     @route('POST', r'/api/books/([\w.-]+)/segments/remove')
     def remove_segments(self, bid):

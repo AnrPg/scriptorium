@@ -108,11 +108,27 @@ def test_move_segments_moves_a_selection_together_in_one_undo(app):
     page = blocks[0]['page']
     same = [b['id'] for b in blocks if b['page'] == page]
     assert len(same) >= 4
-    sel, target = [same[0], same[2]], same[-1]
+    sel, target = [same[2], same[0]], same[-1]                   # selected in this order (not the reading order)
     a.move_segments('run', sel, after=target)
     evs = [e for e in EventStore(out).load() if e['type'] == 'decision']
     assert [e['block_id'] for e in evs[-2:]] == sel and len({e.get('group') for e in evs[-2:]}) == 1
+    assert evs[-2]['after'] == target and evs[-1]['after'] == sel[0]    # consecutive, in the order of selection
     with pytest.raises(ServiceError):
         a.move_segments('run', sel, after=sel[0])                         # target inside the selection
     with pytest.raises(ServiceError):
         a.move_segments('run', sel)                                       # no destination
+
+
+def test_moving_a_group_member_brings_the_group_only_when_asked(app, monkeypatch):
+    """Dragging a grouped segment moves it alone; with Ctrl/⌘ (with_groups) its whole group comes, in group order."""
+    a, out = app
+    blocks = [b for b in a.lib.get('run').canonical()['blocks'] if not b.get('excluded')]
+    same = [b['id'] for b in blocks if b['page'] == blocks[0]['page']]
+    group = [same[1], same[2]]
+    monkeypatch.setattr(type(a), '_group_of', staticmethod(lambda c, i: group if i in group else None))
+    a.move_segments('run', [same[2]], after=same[-1])
+    evs = [e for e in EventStore(out).load() if e['type'] == 'decision']
+    assert [e['block_id'] for e in evs[-1:]] == [same[2]]
+    a.move_segments('run', [same[2]], after=same[-1], with_groups=True)
+    evs = [e for e in EventStore(out).load() if e['type'] == 'decision']
+    assert [e['block_id'] for e in evs[-2:]] == group

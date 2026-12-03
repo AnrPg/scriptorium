@@ -98,10 +98,11 @@ class ReviewService(ServiceBase):
         return {'applied': len(ids) - len(skipped), 'skipped': skipped}
 
     def move_segments(self, book_id: str, block_ids: list[str], after: str | None = None, before: str | None = None,
-                      actor: str = 'reviewer') -> dict:
-        """Move several segments (a selection, contiguous or not) to one place in the reading order of their page:
-        they land together, in their current reading order, ONE undo. A selected member of a group brings its whole
-        group (as a single move does)."""
+                      actor: str = 'reviewer', with_groups: bool = False) -> dict:
+        """Move segments (one, or a selection, contiguous or not) to one place in the reading order of their page:
+        they land CONSECUTIVE, in the order given (the order they were selected), ONE undo; segments not given stay
+        where they are. with_groups (Ctrl/⌘ while dragging): a given member of a group brings its whole group, the
+        group's members in the group's order, at the member's place in the order."""
         if bool(after) == bool(before):
             raise ServiceError('give exactly one of after / before')
         b = self._book(book_id)
@@ -112,9 +113,9 @@ class ReviewService(ServiceBase):
         ids = [i for i in dict.fromkeys(block_ids or []) if i in by_id]
         if not ids or target not in by_id:
             raise ServiceError('unknown segment(s) (the page may have been rebuilt; reload)')
-        for i in list(ids):
-            ids += self._group_of(c, i) or []
-        ids = sorted(dict.fromkeys(ids), key=pos.get)               # they keep their reading order
+        if with_groups:
+            ids = [m for i in ids for m in (self._group_of(c, i) or [i]) if m in by_id]
+        ids = list(dict.fromkeys(ids))                              # the order given: the order of selection
         if target in ids:
             raise ServiceError('the drop target is part of the selection')
         if {by_id[i]['page'] for i in ids} != {by_id[target]['page']}:
