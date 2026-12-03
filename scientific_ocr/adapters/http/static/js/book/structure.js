@@ -89,3 +89,87 @@ function glyphCard() {
   }
   return card;
 }
+async function setGlyphs(items) {
+  await act(() => api(`${B(S.book.id)}/glyphs`, { body: { items } }), items.length > 1 ? `Ορίστηκαν ${items.length} σύμβολα· διορθώνονται οι σελίδες τους` : 'Το σύμβολο ορίστηκε· διορθώνονται οι σελίδες του');
+  await refresh();
+}
+export function ruleEditor(rule) {
+  rule = rule || { find: '', replace: '', context: '', exclude: [], note: '' };
+  const rx = h('input', { type: 'checkbox', 'data-norange': '1' }); rx.checked = !!rule.regex;
+  const scope = h('select', {}, h('option', { value: 'book' }, 'όλο το βιβλίο'), h('option', { value: 'range' }, 'μόνο στις σελίδες…'));
+  scope.value = rule.pages ? 'range' : 'book';
+  const pa = h('input', { type: 'number', min: 1, value: rule.pages?.[0] ?? (S.page?.page || 1), style: { width: '6em' } });
+  const pz = h('input', { type: 'number', min: 1, value: rule.pages?.[1] ?? (S.page?.page || 1), style: { width: '6em' } });
+  const range = h('span', { class: 'row', style: { gap: '6px' } }, 'από ', pa, ' έως ', pz);
+  const syncScope = () => { range.style.display = scope.value === 'range' ? '' : 'none'; };
+  scope.onchange = () => { syncScope(); preview(); }; syncScope();
+  const pagesOf = () => scope.value === 'range' ? [+pa.value, +pz.value] : null;
+  const f = h('input', { type: 'text', value: rule.find, placeholder: 'π.χ. Γ' }), rp = h('input', { type: 'text', value: rule.replace, placeholder: 'π.χ. G' });
+  const cx = h('input', { type: 'text', value: rule.context, placeholder: 'προαιρετικό, π.χ. βάσ|DNA' }), nt = h('input', { type: 'text', value: rule.note, placeholder: 'γιατί (προαιρετικό)' });
+  const exclude = new Set(rule.exclude), list = h('div', { style: { maxHeight: '40vh', overflow: 'auto', marginTop: '8px' } });
+  const preview = async () => {
+    clear(list);
+    if (!f.value.trim()) return;
+    try {
+      const m = await api(`${B(S.book.id)}/rules/preview`, { body: { find: f.value, replace: rp.value, context: cx.value, exclude: [...exclude], regex: rx.checked, pages: pagesOf() } });
+      list.append(h('div', { class: 'small mut' }, `${m.length} εμφανίσεις — ξετσέκαρε όσες ΔΕΝ πρέπει να αλλάξουν`));
+      for (const x of m) { const c = h('input', { type: 'checkbox' }); c.checked = !exclude.has(x.key);
+        c.onchange = () => c.checked ? exclude.delete(x.key) : exclude.add(x.key);
+        list.append(h('label', { class: 'list-item', style: { cursor: 'pointer' } }, c, h('span', { class: 'small mut' }, `σ.${x.page}`), h('span', { class: 'small grow' }, '…' + x.context + '…'),
+          rx.checked ? h('span', { class: 'small' }, h('code', {}, x.match), ' → ', h('code', {}, x.to)) : null)); }
+    } catch (e) { list.append(h('div', { class: 'small', style: { color: 'var(--bad)' } }, e.message)); }
+  };
+  [f, cx, rp, rx, pa, pz].forEach(i => i.addEventListener('change', preview));
+  modal(rule.id ? 'Επεξεργασία κανόνα' : 'Νέος κανόνας', h('div', {},
+    h('div', { class: 'row' }, h('div', { class: 'grow' }, h('label', { class: 'field' }, 'Όταν το OCR γράφει'), f), h('div', { class: 'grow' }, h('label', { class: 'field' }, 'το βιβλίο έχει'), rp)),
+    h('label', { class: 'row small', title: 'Το «Όταν το OCR γράφει» είναι κανονική έκφραση (Python): ταιριάζει όπου κι αν εμφανίζεται· η αντικατάσταση δέχεται \\1, \\2 ή \\g<όνομα>. Π.χ. (\\d)n(\\d) → \\1→\\2' }, rx, ' Κανονική έκφραση (regex)'),
+    h('label', { class: 'field' }, 'Πού ισχύει'), h('div', { class: 'row', style: { gap: '10px' } }, scope, range),
+    h('label', { class: 'field' }, 'Μόνο σε προτάσεις που περιέχουν (regex)'), cx, h('label', { class: 'field' }, 'Σημείωση'), nt,
+    h('div', { style: { marginTop: '10px' } }, h('button', { onclick: preview }, 'Προεπισκόπηση')), list),
+    [{ label: 'Άκυρο' }, { label: 'Αποθήκευση', cls: 'primary', run: async () => {
+      await act(() => api(`${B(S.book.id)}/rules`, { body: { id: rule.id, find: f.value, replace: rp.value, context: cx.value, note: nt.value, exclude: [...exclude], regex: rx.checked, pages: pagesOf() } }), 'Ο κανόνας αποθηκεύτηκε· ενημερώνεται το αποτέλεσμα'); await refresh(); } }]);
+  if (rule.find) preview();
+}
+
+export async function tabHistory(body) {
+  const hist = await api(`${B(S.book.id)}/history`);
+  body.append(h('div', { class: 'row', style: { marginBottom: '8px' } }, h('h2', { class: 'grow' }, 'Ενέργειες ελέγχου'),
+    h('button', { disabled: !S.book.can_undo, onclick: doUndo }, '↶ Αναίρεση'), h('button', { disabled: !S.book.can_redo, onclick: doRedo }, '↷ Επανάληψη')));
+  const card = h('div', { class: 'card history' }); body.append(card);
+  if (!hist.length) card.append(h('div', { class: 'list-item' }, h('span', { class: 'mut' }, 'Καμία ενέργεια ακόμα.')));
+  for (const e of hist.slice(0, 300)) card.append(h('div', { class: 'list-item' + ((e.type === 'undo' || e.type === 'redo') ? '' : (e.active ? '' : ' undone')) },
+    h('span', { class: 'small mut', style: { width: '150px' } }, (e.ts || '').replace('T', ' ').slice(0, 19)), h('span', { class: 'small mut', style: { width: '90px' } }, e.actor),
+    h('span', { class: 'grow' }, (EV_EL[e.type] || (x => x.type))(e))));
+  body.append(h('h2', { style: { marginTop: '24px' } }, 'Εργασίες'));
+  const jc = h('div', { class: 'card' }); body.append(jc);
+  for (const j of S.book.jobs.filter(listed)) jc.append(h('div', { class: 'list-item', style: { cursor: 'default' } }, h('span', { class: 'grow' }, j.label),
+    h('span', { class: 'small mut' }, new Date(j.created * 1000).toLocaleString('el-GR')), h('span', { class: 'chip' }, j.state), h('button', { class: 'ghost', onclick: () => showLog(j) }, 'Σύνοψη'),
+    isActiveJob(j) ? null : removeJobButton(j, () => renderBook())));
+  if (S.book.jobs.some(j => !isActiveJob(j))) jc.append(h('div', { class: 'row end', style: { padding: '8px' } }, h('button', { class: 'ghost small', onclick: async () => {
+    await api('/api/jobs/clear', { body: { book: S.book.id } }); S.book.jobs = S.book.jobs.filter(isActiveJob); renderBook(); } }, 'Καθαρισμός ολοκληρωμένων')));
+}
+export async function tabSettings(body) {
+  const b = S.book;
+  await profileSettingsCard(body);
+  if (!S.books.length) S.books = await api('/api/books');
+  const t = h('input', { type: 'text', value: b.title }), l = h('input', { type: 'text', value: b.ocr_lang });
+  const who = h('input', { type: 'text', value: actor() });
+  const ad = h('input', { type: 'checkbox', 'data-norange': '1' }); ad.checked = b.auto_diligent !== false;
+  const calib = h('select', { multiple: true, size: 4 }, (S.books.length ? S.books : []).filter(x => x.id !== b.id).map(x => { const o = h('option', { value: x.id }, x.title); o.selected = (b.calibrate_with || []).includes(x.id); return o; }));
+  body.append(h('div', { class: 'card', style: { padding: '16px', maxWidth: '560px' } },
+    h('label', { class: 'field' }, 'Τίτλος'), t,
+    h('label', { class: 'field' }, 'Γλώσσες OCR (κωδικοί Tesseract, π.χ. ell,eng · deu,eng)'), l,
+    h('p', { class: 'small mut' }, 'Αλλαγή γλωσσών επηρεάζει μόνο σελίδες που θα επεξεργαστούν (ή ξανα-επεξεργαστούν) από εδώ και πέρα.'),
+    h('label', { class: 'field' }, 'Όνομα ελεγκτή (καταγράφεται σε κάθε απόφαση, σε αυτόν τον browser)'), who,
+    h('label', { class: 'row small', style: { marginTop: '12px' } }, ad, 'Αυτόματη προσεκτική επανεξέταση σελίδων με πολλά προβλήματα διάταξης ', infoTip('autodiligent')),
+    h('label', { class: 'field' }, h('span', {}, 'Βαθμονόμηση από ελεγμένα βιβλία της ίδιας σειράς ', infoTip('calibration'))), calib,
+    h('div', { class: 'row', style: { marginTop: '14px' } }, h('button', { class: 'primary', onclick: async () => {
+      localStorage.setItem('ocr.actor', who.value.trim() || 'reviewer');
+      await act(() => api(`${B(b.id)}/settings`, { body: { title: t.value, ocr_lang: l.value, auto_diligent: ad.checked, calibrate_with: [...calib.selectedOptions].map(o => o.value) } }), 'Αποθηκεύτηκε', false); await refresh(); } }, 'Αποθήκευση'))));
+  body.append(h('div', { class: 'card', style: { padding: '16px', maxWidth: '560px', marginTop: '16px', borderColor: '#f3c3bd' } },
+    h('h2', {}, 'Διαγραφή βιβλίου'), h('p', { class: 'small mut' }, 'Το βιβλίο μεταφέρεται στον κάδο της βιβλιοθήκης και μπορεί να επαναφερθεί.'),
+    h('button', { class: 'danger', onclick: () => modal('Διαγραφή βιβλίου;', h('p', {}, `«${b.title}» θα μεταφερθεί στον κάδο.`), [{ label: 'Άκυρο' }, { label: 'Διαγραφή', cls: 'danger', run: async () => {
+      const r = await act(() => api(`${B(b.id)}/trash`, { body: {} }), null, false);
+      const t2 = h('div', { class: 'toast' }, 'Διαγράφηκε', h('button', { onclick: async () => { t2.remove(); await api(`/api/trash/${encodeURIComponent(r.trash_name)}/restore`, { body: {} }); go(`#/b/${b.id}`); } }, 'Επαναφορά'));
+      $('#toasts').append(t2); setTimeout(() => t2.remove(), 10000); go('#/'); } }]) }, 'Μεταφορά στον κάδο')));
+}
