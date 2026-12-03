@@ -73,6 +73,7 @@ def clean(text: str, strip: bool = True) -> tuple[str, list[str]]:
 # «(human)†») is written as its characters side by side: what a text-only reader expects, and what the book's own
 # readers say. A POWER stays LaTeX: a numeric exponent of a number or of a single-letter variable («10$^{-3}$»,
 # «x$^{2}$», «e$^{-1}$») changes the meaning if flattened. Display formulas and real expressions are never touched.
+_MINUS_POWER = re.compile(r'(\d+(?:[.,]\d+)?)\s*[−-]\$\^\{?(\d{1,3})\}?\$')   # the minus read outside the script
 _DISPLAY_MATH = re.compile(r'(?<!\\)\$\$(.+?)(?<!\\)\$\$', re.S)
 _INLINE_MATH = re.compile(r'(?<![\\$])\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$)')
 _WRAP = re.compile(r'\\(?:mathrm|text|textrm|mathit|textit|mathbf|textbf|operatorname)\s*\{')
@@ -80,6 +81,7 @@ _SCRIPT_TOKEN = re.compile(r"(?:[A-Za-z0-9()\[\]·.+\-−′'†‡§*\u0370-\u0
 _ONE_SCRIPT = re.compile(r'([_^])(?:\{([^{}]{1,10})\}|(.))')
 _EXPONENT = re.compile(r'[\-−+]?(?:\d+(?:[.,]\d+)?|[a-z])')     # 2, -3, 1.5, x, -x … (not a charge «2+», not «d»)
 _EXPONENT_LETTERS = set('xyzntkab')
+_USUAL_EXPONENT = re.compile(r'[\-−]?(?:[1-4]|[a-z])|1/2|½')
 
 
 _GREEK_NAMES = ('alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau '
@@ -132,9 +134,14 @@ def _plain_token(inner: str, before: str) -> str | None:
         base = re.split(r'[_^]', x, 1)[0]
     for m in _ONE_SCRIPT.finditer(x):
         val = m.group(2) if m.group(2) is not None else m.group(3)
-        power = _EXPONENT.fullmatch(val or '') and (not val[-1:].isalpha() or val[-1] in _EXPONENT_LETTERS)
-        mathy = len(base) == 1 or re.fullmatch(r'[\d.,]+', base) or re.search('[\u0370-\u03ff]', base)
-        if m.group(1) == '^' and power and mathy:
+        # A POWER: a number with an exponent (10^-14, 2^n), or one lowercase letter (a Greek one too) with an
+        # exponent of the usual kind (x², r³, s⁻¹, πr²). Anything else is a label written beside its letter: the
+        # subscripts an engine reads as superscripts (cytochrome b6, V0, N5, Ka, P50, ΔG1, ΔG°′).
+        number = re.fullmatch(r'[\d.,]+', base) and _EXPONENT.fullmatch(val or '') \
+            and (not val[-1:].isalpha() or val[-1] in _EXPONENT_LETTERS)
+        letter = re.search(r'[a-z\u03b1-\u03c9]$', base) and len(re.sub(r'[\u0370-\u03ff]', '', base)) <= 1 \
+            and base[:1] not in 'Δ∆' and _USUAL_EXPONENT.fullmatch(val or '')
+        if m.group(1) == '^' and (number or letter):
             return None                                # a power: 10^-3, x^2, e^-x
     return _ONE_SCRIPT.sub(lambda m: m.group(2) if m.group(2) is not None else m.group(3), x).replace('{', '').replace('}', '')
 
@@ -154,7 +161,8 @@ def plain_scripts(text: str) -> str:
         # a real formula stays LaTeX, but its Greek letters are the letters themselves («$ΔH = 5$»): the book's
         # notation, never «\\Delta» for a text reader
         return '$' + greek_letters(m.group(1)) + '$'
-    out = _INLINE_MATH.sub(one, text or '')
+    text = _MINUS_POWER.sub(lambda m: f'${m.group(1)}^{{-{m.group(2)}}}$', text or '')   # «10−$^{14}$»: 10^-14
+    out = _INLINE_MATH.sub(one, text)
     return _DISPLAY_MATH.sub(lambda m: '$$' + greek_letters(m.group(1)) + '$$', out)
 
 

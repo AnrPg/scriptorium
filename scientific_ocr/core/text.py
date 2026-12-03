@@ -80,6 +80,8 @@ _BOLD = re.compile(r'\*\*(?=\S)(.+?)(?<=\S)\*\*|__(?=\S)(.+?)(?<=\S)__', re.S)
 # italic: '*' may close inside a word (CommonMark: «*M*r», «*n*2» — a letter in italics, then its lost script); a
 # span never crosses a line or another '*', so a footnote mark («*All reagents…») never pairs with a far one
 _ITALIC = re.compile(r'(?<![\w*])\*(?=[^\s*])([^*\n]{1,120}?)(?<=[^\s*])\*(?!\*)')
+# a letter in italics inside a word (CommonMark intraword emphasis: «p*K*a», «Δ*G*»): no space inside, a letter before
+_ITALIC_INWORD = re.compile(r'(?<=[^\W\d_])\*([^\s*]{1,40}?)\*(?!\*)')
 _ITALIC_MATH = re.compile(r'\*(\x00\d+\x00)\*')        # «2*$^{n}$*»: a formula in italics
 _ITALIC_PUNCT = re.compile(r'\*([^\w\s*])\*')          # «helix*.*»: an italic punctuation mark
 _LEFTOVER_BOLD = re.compile(r'\*\*|(?<![\w\\])__|__(?!\w)')   # unpaired bold marks («Prac**tice»): never text
@@ -106,7 +108,7 @@ def strip_emphasis(text: str) -> str:
     asterisk that does not enclose a word (a footnote mark: «* Περιλαμβάνουν…») is text and stays."""
     x, spans = _shield(text)
     x = _BOLD.sub(lambda m: m.group(1) or m.group(2), x)
-    x = _ITALIC.sub(r'\1', x)
+    x = _ITALIC_INWORD.sub(r'\1', _ITALIC.sub(r'\1', x))
     x = _LEFTOVER_BOLD.sub('', _ITALIC_PUNCT.sub(r'\1', _ITALIC_MATH.sub(r'\1', x)))
     return _unshield(_EMPH_TAG.sub('', x), spans)
 

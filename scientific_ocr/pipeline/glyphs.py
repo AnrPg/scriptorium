@@ -342,6 +342,8 @@ def _place_by_alignment(text: str, layer: str, runs: list[tuple[int, int, str]])
         out.append(seg[k - i1:])
         o0 = pos[j1] if j1 < len(pos) else len(text)
         o1 = pos[j2 - 1] + 1 if j2 > j1 else o0
+        if j2 == j1 and j1 > 0:                        # an insertion: right after the previous character
+            o0 = o1 = pos[j1 - 1] + 1
         edits.append((o0, o1, ''.join(out).replace(PLACEHOLDER, '')))
         placed |= set(starts)
     for o0, o1, new in sorted(edits, reverse=True):
@@ -391,6 +393,8 @@ def repair(engine_text: str, layer_text: str, chars: list[str | None]) -> tuple[
                 s0, s1 = m.span(1)
                 o0 = pos[s0] if s0 < len(pos) else len(text)
                 o1 = pos[s1 - 1] + 1 if s1 > s0 else o0
+                if s1 == s0 and s0 > 0:               # an insertion goes right after the previous character, before
+                    o0 = o1 = pos[s0 - 1] + 1         # any markup that opens the next word («Δ***G***», not «***Δ G»)
                 while s1 > s0 and o0 > 0 and o1 < len(text) and text[o0 - 1] == text[o1] == '*':
                     o0, o1 = o0 - 1, o1 + 1               # emphasis wrapping only the junk («*-*») goes with it
                 if '*' in text[o0:o1]:                    # a loss mark tangled with emphasis («*-* »): all of it

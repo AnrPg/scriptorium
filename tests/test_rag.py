@@ -19,3 +19,12 @@ def test_rag_writes_greek_letters_as_letters():
     assert clean('the free energy $\\Delta G$ and $\\Delta G^{\\circ\\prime}$ of the $\\alpha$ helix')[0] \
         == 'the free energy ΔG and ΔG°′ of the α helix'
     assert clean('so $\\Delta H = 5$ kJ and $x^{2}$')[0] == 'so $ΔH = 5$ kJ and $x^{2}$'
+
+
+def test_rag_leaves_no_marks_of_inword_italics_and_writes_labels_beside_their_letter():
+    """«Δ*G*$^{1}$», «p*K*a», «cytochrome b$^{6}$», «10−$^{14}$»: no '*' or '$' left where nothing is a formula."""
+    from scientific_ocr.pipeline.rag import clean
+    assert clean('the sum of Δ*G*$^{1}$ and Δ*G*$^{2}$, the p*K*a of, cytochrome b$^{6}$, V$^{0}$, P$^{50}$')[0] == \
+        'the sum of ΔG1 and ΔG2, the pKa of, cytochrome b6, V0, P50'
+    assert clean('Kw = 10−$^{14}$ M, x$^{2}$, s$^{-1}$, $e^{-x}$, Protein* Bovine')[0] == \
+        'Kw = $10^{-14}$ M, x$^{2}$, s$^{-1}$, $e^{-x}$, Protein* Bovine'
