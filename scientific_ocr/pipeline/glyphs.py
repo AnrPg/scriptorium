@@ -273,13 +273,80 @@ def _pat(s: str) -> str:
             continue
         prev_space = False
         out.append(re.escape(ch))
-    return r'(?:[*_]{1,2}|-\s*)?'.join(out)       # emphasis marks / a line-end hyphen between the characters
+    return r'(?:[*_]{1,2}|-\s*|\s+)?'.join(out)   # emphasis marks, a line-end hyphen or a stray space between them
 
 
 @functools.lru_cache(maxsize=65536)
 def _context_rx(L: str, R: str) -> re.Pattern:
     """The glyph's neighbours as a pattern (compiled once: the same contexts recur on every rebuild)."""
     return re.compile((_pat(L) if L else '') + r'(\s*.{0,6}?\s*)' + (_pat(R) if R else ''), re.S)
+
+
+AMBIGUOUS_MARGIN = 0.15     # several places fit the neighbours: the one at the glyph's relative place wins by this
+
+
+def _by_position(ms: list, where: float, length: int):
+    """Of several places with the same neighbours (a phrase repeated in the paragraph: «Keq ≫ 1, ΔG …» twice),
+    the one at the glyph's relative position in the text layer — only when it is clearly the nearest."""
+    if len(ms) < 2 or not length:
+        return None
+    d = sorted(((abs(m.start(1) / length - where), i) for i, m in enumerate(ms)))
+    return ms[d[0][1]] if d[1][0] - d[0][0] >= AMBIGUOUS_MARGIN else None
+
+
+_MARKUP = re.compile(r'<[^<>]{1,40}>|\*+|\\[,;!: ]|[$]')     # tags, emphasis, LaTeX spacing, formula marks
+
+
+def _plain_view(text: str) -> tuple[str, list[int]]:
+    """The text without the engine's styling and markup (HTML tags <sup>/<b>…, Markdown emphasis, $ of formulas,
+    LaTeX spacing), and for each of its characters the position it has in the text. The glyph's neighbours are
+    found in this view — the PDF's text layer has no markup — and the change is made at the mapped place
+    («-*G*<sup>1</sup>» against the layer's «￼G1»)."""
+    out, pos, i = [], [], 0
+    for m in _MARKUP.finditer(text):
+        for j in range(i, m.start()):
+            out.append(text[j]); pos.append(j)
+        i = m.end()
+    for j in range(i, len(text)):
+        out.append(text[j]); pos.append(j)
+    return ''.join(out), pos
+
+
+def _place_by_alignment(text: str, layer: str, runs: list[tuple[int, int, str]]) -> tuple[str, int]:
+    """Second pass for glyphs whose neighbours are other glyphs or too short («ΔG° = ΔH − TΔS»): the text layer
+    (decided glyphs filled in, the runs still to place as placeholders) is aligned character by character with the
+    engine's plain text; a run that falls in a stretch where the layer has ONLY glyphs and spaces takes the place of
+    whatever the engine has there (nothing, «-», «*-*»…). Anything less clear stays unplaced (reviewed)."""
+    from difflib import SequenceMatcher
+    marked = list(layer)
+    for fa, fz, _ in runs:
+        marked[fa:fz] = [PLACEHOLDER] * (fz - fa)
+    marked = ''.join(marked)
+    plain, pos = _plain_view(text)
+    want = {fa: (fz, val) for fa, fz, val in runs}
+    edits, placed = [], set()
+    for op, i1, i2, j1, j2 in SequenceMatcher(None, marked, plain, autojunk=False).get_opcodes():
+        if op not in ('replace', 'delete'):
+            continue
+        seg = marked[i1:i2]
+        if PLACEHOLDER not in seg or seg.replace(PLACEHOLDER, '').strip():
+            continue                                   # the layer has more than glyphs here: not clear enough
+        starts = [fa for fa in want if i1 <= fa < i2]
+        if not starts or any(want[fa][0] > i2 for fa in starts):
+            continue
+        out, k = [], i1
+        for fa in sorted(starts):
+            out.append(seg[k - i1:fa - i1])
+            out.append(want[fa][1])
+            k = want[fa][0]
+        out.append(seg[k - i1:])
+        o0 = pos[j1] if j1 < len(pos) else len(text)
+        o1 = pos[j2 - 1] + 1 if j2 > j1 else o0
+        edits.append((o0, o1, ''.join(out).replace(PLACEHOLDER, '')))
+        placed |= set(starts)
+    for o0, o1, new in sorted(edits, reverse=True):
+        text = text[:o0] + new + text[o1:]
+    return text, sum(want[fa][0] - fa for fa in want if fa not in placed)
 
 
 def _groups(text: str) -> list[tuple[int, int]]:
@@ -304,7 +371,7 @@ def repair(engine_text: str, layer_text: str, chars: list[str | None]) -> tuple[
         idx += z - a
         if all(v is not None for v in val):
             runs.append((a, z, ''.join(val)))
-    offset = 0
+    offset, left_over = 0, []
     for a, z, val in runs:
         fa = a + offset
         offset += len(val) - (z - a)
@@ -313,19 +380,30 @@ def repair(engine_text: str, layer_text: str, chars: list[str | None]) -> tuple[
         right = layer_text[z:].split(PLACEHOLDER)[0]   # later ones are not yet: the context stops at them
         sp_l, sp_r = left[-1:].isspace(), right[:1].isspace()
         placed = False
+        plain, pos = _plain_view(text)                 # the engine's styling and markup are not in the text layer
         for n in CONTEXTS:
-            L, R = left[-n:].strip(), right[:n].strip()
+            L, R = _plain_view(left)[0][-n:].strip(), _plain_view(right)[0][:n].strip()
             if len(L) + len(R) < 3:
                 continue
-            rx = _context_rx(L, R)
-            ms = list(rx.finditer(text))
-            if len(ms) == 1:                          # unique: the engine's text between the neighbours is replaced
-                m = ms[0]
+            ms = list(_context_rx(L, R).finditer(plain))
+            m = ms[0] if len(ms) == 1 else _by_position(ms, fa / max(len(layer), 1), len(plain))
+            if m is not None:                         # the engine's text between the neighbours is replaced
+                s0, s1 = m.span(1)
+                o0 = pos[s0] if s0 < len(pos) else len(text)
+                o1 = pos[s1 - 1] + 1 if s1 > s0 else o0
+                while s1 > s0 and o0 > 0 and o1 < len(text) and text[o0 - 1] == text[o1] == '*':
+                    o0, o1 = o0 - 1, o1 + 1               # emphasis wrapping only the junk («*-*») goes with it
+                if '*' in text[o0:o1]:                    # a loss mark tangled with emphasis («*-* »): all of it
+                    while o0 > 0 and text[o0 - 1] == '*':
+                        o0 -= 1
                 put = (' ' if sp_l and L else '') + val + (' ' if sp_r and R else '')
-                text = text[:m.start(1)] + put + text[m.end(1):]
+                text = text[:o0] + put + text[o1:]
                 placed = True
                 break
-        missed += 0 if placed else (z - a)
+        if not placed:
+            left_over.append((fa, fz, val))
+    if left_over:                                      # what the neighbours could not place: the whole alignment
+        text, missed = _place_by_alignment(text, layer, left_over)
     return text, missed
 
 

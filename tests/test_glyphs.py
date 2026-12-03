@@ -95,3 +95,18 @@ def test_a_lone_ocr_never_names_a_glyph_the_shape_sees_as_a_symbol(tmp_path):
     _votes(tmp_path, 'Q', [{'read': 'σ', 'shape': [['−', 0.4], ['=', 0.3]]}] * 5)
     _votes(tmp_path, 'S', [{'read': 'σ', 'shape': [['α', 0.5], ['σ', 0.45]]}] * 5)
     assert not glyphs.proposal(tmp_path, 'Q', 'q')['auto'] and glyphs.proposal(tmp_path, 'S', '\x05')['auto']
+
+
+def test_a_glyph_is_placed_through_the_engines_markup_and_among_other_glyphs():
+    """The text layer has no markup: «￼G1» is found in «-*G*<sup>1</sup>» (ΔG₁, Lehninger p. 34); a dense run of
+    symbols («￼G ￼ ￼H ￼ T ￼S») is placed by aligning the whole text; a phrase repeated in the paragraph takes the
+    occurrence at the glyph's own relative place."""
+    assert repair('the sum of -*G*<sup>1</sup> and -*G*<sup>2</sup> is negative',
+                  f'the sum of {P}G1 and {P}G2 is negative', ['Δ', 'Δ'])[0] == \
+        'the sum of Δ*G*<sup>1</sup> and Δ*G*<sup>2</sup> is negative'
+    text, missed = repair('related by the equation G  H  T S.', f'related by the equation {P}G {P} {P}H {P} T{P}S.',
+                          ['Δ', '=', 'Δ', '−', 'Δ'])
+    assert missed == 0 and 'ΔG = ΔH − TΔS' in text.replace('  ', ' ')
+    text, missed = repair('When Keq 1, -G is large; when Keq 1, -G is small',
+                          f'When Keq {P} 1, {P}G is large; when Keq {P} 1, {P}G is small', [None, 'Δ', None, 'Δ'])
+    assert missed == 0 and text.count('ΔG') == 2
