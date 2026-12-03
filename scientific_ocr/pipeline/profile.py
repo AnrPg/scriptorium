@@ -103,7 +103,8 @@ def text_policy(blocks: list[dict], profile: dict) -> int:
             continue
         src = b.get('text_norm') or ch.get('text') or ''          # the text as the outputs read it (notation)
         if '<table' in src.lower():
-            out = strip_emphasis(src)
+            from .rag import plain_scripts
+            out = plain_scripts(strip_emphasis(src))      # the cells' symbols as the RAG writes them (ΔG, Fe2+)
         else:
             out = clean(src, True)[0]
             if b['kind'] == 'caption':

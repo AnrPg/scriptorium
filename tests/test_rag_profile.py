@@ -111,7 +111,7 @@ def test_text_only_output_asks_again_about_content_kept_only_as_an_image():
 # ---------------------------------------------------------------- the RAG text
 def test_clean_strips_markup_keeps_math_collects_bold_terms():
     s, terms = rag.clean('Το **γονιδίωμα** και <i>κύτταρα</i> με H<sub>2</sub>O και $x^{2}$ δια-\nσπάται­')
-    assert s == 'Το γονιδίωμα και κύτταρα με H$_{2}$O και $x^{2}$ διασπάται' and terms == ['γονιδίωμα']
+    assert s == 'Το γονιδίωμα και κύτταρα με H2O και $x^{2}$ διασπάται' and terms == ['γονιδίωμα']
 
 
 def test_tables_become_markdown_or_rows():

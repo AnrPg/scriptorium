@@ -46,6 +46,7 @@ def clean(text: str, strip: bool = True) -> tuple[str, list[str]]:
     <sup>/<sub> become LaTeX scripts; NFC; soft hyphens and hyphenated line breaks repaired."""
     terms: list[str] = []
     out = []
+    text = _EMPH_FORMULA.sub(r'\1', text or '') if strip else text     # «2*$^{n}$*»: a formula in italics
     for i, part in enumerate(MATH_SPAN.split(unicodedata.normalize('NFC', text or ''))):
         if i % 2:
             out.append(part)
@@ -60,15 +61,108 @@ def clean(text: str, strip: bool = True) -> tuple[str, list[str]]:
         x = _LINE_HYPHEN.sub(lambda m: m.group(1) + m.group(2) if m.group(2).islower() else m.group(0), x)
         out.append(x)
     s = ''.join(out)
+    if strip:
+        s = plain_scripts(s)
     s = '\n'.join(' '.join(ln.split()) for ln in s.split('\n'))
     s = re.sub(r'\n{3,}', '\n\n', s).strip()
     return s, list(dict.fromkeys(terms))
 
 
+# ---------------------------------------------------------------- scripts of a word, written plainly
+# A word with sub/superscripts (a formula «Fe2+», «H2O», «CO2», a symbol «Kd», «Mr», «P50», a footnote mark
+# «(human)†») is written as its characters side by side: what a text-only reader expects, and what the book's own
+# readers say. A POWER stays LaTeX: a numeric exponent of a number or of a single-letter variable («10$^{-3}$»,
+# «x$^{2}$», «e$^{-1}$») changes the meaning if flattened. Display formulas and real expressions are never touched.
+_DISPLAY_MATH = re.compile(r'(?<!\\)\$\$(.+?)(?<!\\)\$\$', re.S)
+_INLINE_MATH = re.compile(r'(?<![\\$])\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$)')
+_WRAP = re.compile(r'\\(?:mathrm|text|textrm|mathit|textit|mathbf|textbf|operatorname)\s*\{')
+_SCRIPT_TOKEN = re.compile(r"(?:[A-Za-z0-9()\[\]·.+\-−′'†‡§*\u0370-\u03ff°ℓħÅ]|[_^](?:\{[^{}]{1,10}\}|[A-Za-z0-9+\-−′'†‡§*°\u0370-\u03ff]))+")
+_ONE_SCRIPT = re.compile(r'([_^])(?:\{([^{}]{1,10})\}|(.))')
+_EXPONENT = re.compile(r'[\-−+]?(?:\d+(?:[.,]\d+)?|[a-z])')     # 2, -3, 1.5, x, -x … (not a charge «2+», not «d»)
+_EXPONENT_LETTERS = set('xyzntkab')
+
+
+_GREEK_NAMES = ('alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau '
+                'upsilon phi chi psi omega').split()
+_TEX_CHARS = {**{n: chr(0x3b1 + i + (1 if i >= 17 else 0)) for i, n in enumerate(_GREEK_NAMES)},
+              **{n.capitalize(): chr(0x391 + i + (1 if i >= 17 else 0)) for i, n in enumerate(_GREEK_NAMES)},
+              'varepsilon': 'ε', 'vartheta': 'ϑ', 'varphi': 'φ', 'varsigma': 'ς', 'varrho': 'ρ',
+              'circ': '°', 'degree': '°', 'prime': '′', 'cdot': '·', 'pm': '±', 'mp': '∓', 'times': '×',
+              'rightarrow': '→', 'to': '→', 'leftarrow': '←', 'leftrightarrow': '↔', 'rightleftharpoons': '⇌',
+              'infty': '∞', 'ell': 'ℓ', 'hbar': 'ħ', 'AA': 'Å', 'angstrom': 'Å'}
+_GREEK_CMD = re.compile(r'\\(' + '|'.join(n for n in _TEX_CHARS if n.lower().rstrip('s') in _GREEK_NAMES
+                                           or n.startswith('var')) + r')(?![A-Za-z])\s*')
+_TEX_CMD = re.compile(r'\\([A-Za-z]+)(?![A-Za-z])\s*')
+
+
+def _tex_chars(x: str) -> str:
+    """\\Delta G -> ΔG: named letters and simple symbols as their characters (other commands stay)."""
+    return _TEX_CMD.sub(lambda m: _TEX_CHARS.get(m.group(1), m.group(0)), x)
+
+
+def _unwrap(x: str) -> str:
+    """\\mathrm{H_{3}PO_{4}} -> H_{3}PO_{4} (balanced braces)."""
+    while (m := _WRAP.search(x)):
+        depth, i = 1, m.end()
+        while i < len(x) and depth:
+            depth += {'{': 1, '}': -1}.get(x[i], 0)
+            i += 1
+        if depth:
+            break
+        x = x[:m.start()] + x[m.end():i - 1] + x[i:]
+    return x
+
+
+def _plain_token(inner: str, before: str) -> str | None:
+    """The juxtaposed form of an inline formula that is a word with scripts, or None (keep the LaTeX)."""
+    x = _unwrap(inner.replace('\\,', '').replace('\\ ', ''))
+    named = _tex_chars(x)
+    x = named.replace(' ', '')
+    if not x or '\\' in x or not _SCRIPT_TOKEN.fullmatch(x):
+        return None
+    if '_' not in x and '^' not in x and named == _unwrap(inner):
+        return None                                    # a plain formula with nothing to write differently
+    if x[0] in '_^':                                   # only a script: it belongs to the word right before it
+        prev = re.search(r'[\w)\]]+$', before or '')
+        if not prev:                                   # attached to nothing: a small-capital label («the $^{D}$
+            val = _ONE_SCRIPT.sub(lambda m: m.group(2) if m.group(2) is not None else m.group(3), x)   # isomer»)
+            return val if val.isalpha() else None
+        base = prev.group(0)
+    else:
+        base = re.split(r'[_^]', x, 1)[0]
+    for m in _ONE_SCRIPT.finditer(x):
+        val = m.group(2) if m.group(2) is not None else m.group(3)
+        power = _EXPONENT.fullmatch(val or '') and (not val[-1:].isalpha() or val[-1] in _EXPONENT_LETTERS)
+        mathy = len(base) == 1 or re.fullmatch(r'[\d.,]+', base) or re.search('[\u0370-\u03ff]', base)
+        if m.group(1) == '^' and power and mathy:
+            return None                                # a power: 10^-3, x^2, e^-x
+    return _ONE_SCRIPT.sub(lambda m: m.group(2) if m.group(2) is not None else m.group(3), x).replace('{', '').replace('}', '')
+
+
+def greek_letters(latex: str) -> str:
+    """Every named Greek letter of a formula as the letter itself (\\Delta G -> ΔG, \\alpha -> α): the book's notation;
+    KaTeX and any reader take the character. The rest of the LaTeX is untouched."""
+    return _GREEK_CMD.sub(lambda g: _TEX_CHARS[g.group(1)], latex or '')
+
+
+def plain_scripts(text: str) -> str:
+    """Inline formulas that are a word with scripts, written side by side (see above); everything else verbatim."""
+    def one(m):
+        out = _plain_token(m.group(1), text[:m.start()])
+        if out is not None:
+            return out
+        # a real formula stays LaTeX, but its Greek letters are the letters themselves («$ΔH = 5$»): the book's
+        # notation, never «\\Delta» for a text reader
+        return '$' + greek_letters(m.group(1)) + '$'
+    out = _INLINE_MATH.sub(one, text or '')
+    return _DISPLAY_MATH.sub(lambda m: '$$' + greek_letters(m.group(1)) + '$$', out)
+
+
 def definition_text(term: str, definition: str) -> str:
-    """A glossary entry as the RAG writes it: the term in bold, both introduced by name (pipeline.glossary)."""
+    """A glossary entry as the RAG writes it: term and definition, each introduced by name (pipeline.glossary) —
+    plain text, like everything the RAG writes (no Markdown styling)."""
     lt, ld = glossary.labels(f'{term} {definition}')
-    return f'**{lt}: {term}**\n{ld}: {definition}'
+    return f'{lt}: {term}\n{ld}: {definition}'
 
 
 def words(s: str) -> int:
@@ -251,7 +345,7 @@ def units(c: dict, profile: dict, pages: set | None = None) -> list[dict]:
             put({'t': 'text', 'text': text, 'pages': pages(n), 'ids': ids(n), 'terms': list(dict.fromkeys(terms + kept_terms(n))),
                         'labels': []})
         elif t == 'equation':
-            put({'t': 'equation', 'text': f'$$ {n["latex"].strip()} $$', 'pages': pages(n), 'ids': ids(n), 'terms': [], 'labels': []})
+            put({'t': 'equation', 'text': f'$$ {greek_letters(n["latex"].strip())} $$', 'pages': pages(n), 'ids': ids(n), 'terms': [], 'labels': []})
         elif t in ('figure', 'group_caption'):
             caps, terms, labels = [], [], []
             for cap in n.get('captions') or []:
@@ -264,7 +358,7 @@ def units(c: dict, profile: dict, pages: set | None = None) -> list[dict]:
             body = n.get('body') if t == 'figure' else None
             body_units = []
             if body and 'latex' in body:
-                body_units.append({'t': 'equation', 'text': f'$$ {body["latex"].strip()} $$', 'pages': pages(n), 'ids': ids(n), 'terms': [], 'labels': labels})
+                body_units.append({'t': 'equation', 'text': f'$$ {greek_letters(body["latex"].strip())} $$', 'pages': pages(n), 'ids': ids(n), 'terms': [], 'labels': labels})
             elif body and body.get('items'):                  # a table read as a list (pipeline.tables)
                 lst = tables.clean_list(body['list'], lambda s: clean(s, strip)[0])
                 if lst:

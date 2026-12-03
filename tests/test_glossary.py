@@ -70,18 +70,18 @@ def test_split_reads_each_entry_and_the_text_before_the_first():
     assert head == 'τέλος ορισμού.' and pairs == [('αλληλόμορφο', 'Μια μορφή.'), ('αλληλουχία', 'Η σειρά.')]
 
 
-def test_rag_writes_each_entry_with_bold_term_one_chunk_each_and_loses_nothing():
+def test_rag_writes_each_entry_as_plain_term_and_definition_one_chunk_each_and_loses_nothing():
     c = _canon(_glossary_page())
     c['glossary'] = glossary.annotate(c['blocks'])
     from scientific_ocr.pipeline import profile
     profile.text_policy(c['blocks'], RAG)                    # the RAG profile strips styling before review
     md = rag.markdown(c, RAG)
     assert '# ΛΕΞΙΚΟ ΕΠΙΣΤΗΜΟΝΙΚΩΝ ΟΡΩΝ' in md and '## Γ / C / G' in md
-    assert '**Όρος: αλληλόμορφο**\nΟρισμός: Μια εναλλακτική μορφή ενός γονιδίου.' in md
+    assert '**' not in md and 'Όρος: αλληλόμορφο\nΟρισμός: Μια εναλλακτική μορφή ενός γονιδίου.' in md
     assert 'Ορισμός: Ρυθμιστική πρωτεΐνη. και συνέχεια του ορισμού.' in md   # the continuation joins its entry
     assert audit.rag_export(c, RAG, md) == []
     ch = [x for x in rag.chunks(c, RAG, 't') if x.get('term')]
-    assert [x['term'] for x in ch] == ['αδελφή χρωματίδα', 'ADP', 'αλληλόμορφο', 'αλληλουχία', 'κυκλίνη G$_{1}$']
+    assert [x['term'] for x in ch] == ['αδελφή χρωματίδα', 'ADP', 'αλληλόμορφο', 'αλληλουχία', 'κυκλίνη G1']
     assert all(x['types'] == ['definition'] and x['breadcrumb'] == ['ΛΕΞΙΚΟ ΕΠΙΣΤΗΜΟΝΙΚΩΝ ΟΡΩΝ', 'Γ / C / G'] for x in ch)
     c['glossary']['entries'] = glossary.entries(c)
     assert [e['term'] for e in c['glossary']['entries']][:2] == ['αδελφή χρωματίδα', 'ADP']

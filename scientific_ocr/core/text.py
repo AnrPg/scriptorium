@@ -77,7 +77,12 @@ def strip_markup(t: str) -> str:
 # and stage (pipeline.profile.text_policy, pipeline.rag). Formula spans are never touched; '_' alone is never
 # emphasis (LaTeX subscripts); <sup>/<sub> are notation, not styling, and stay.
 _BOLD = re.compile(r'\*\*(?=\S)(.+?)(?<=\S)\*\*|__(?=\S)(.+?)(?<=\S)__', re.S)
-_ITALIC = re.compile(r'(?<![\w*])\*(?=\S)(.+?)(?<=\S)\*(?![\w*])', re.S)
+# italic: '*' may close inside a word (CommonMark: «*M*r», «*n*2» — a letter in italics, then its lost script); a
+# span never crosses a line or another '*', so a footnote mark («*All reagents…») never pairs with a far one
+_ITALIC = re.compile(r'(?<![\w*])\*(?=[^\s*])([^*\n]{1,120}?)(?<=[^\s*])\*(?!\*)')
+_ITALIC_MATH = re.compile(r'\*(\x00\d+\x00)\*')        # «2*$^{n}$*»: a formula in italics
+_ITALIC_PUNCT = re.compile(r'\*([^\w\s*])\*')          # «helix*.*»: an italic punctuation mark
+_LEFTOVER_BOLD = re.compile(r'\*\*|(?<![\w\\])__|__(?!\w)')   # unpaired bold marks («Prac**tice»): never text
 _EMPH_TAG = re.compile(r'</?(?:b|i|em|strong|u|span|font|small|big|mark)\b[^>]*>', re.I)
 MAX_TERM_WORDS = 6
 
@@ -102,6 +107,7 @@ def strip_emphasis(text: str) -> str:
     x, spans = _shield(text)
     x = _BOLD.sub(lambda m: m.group(1) or m.group(2), x)
     x = _ITALIC.sub(r'\1', x)
+    x = _LEFTOVER_BOLD.sub('', _ITALIC_PUNCT.sub(r'\1', _ITALIC_MATH.sub(r'\1', x)))
     return _unshield(_EMPH_TAG.sub('', x), spans)
 
 
