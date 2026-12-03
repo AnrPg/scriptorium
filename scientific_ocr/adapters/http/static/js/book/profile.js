@@ -82,7 +82,7 @@ function decisionsByProfile(st) {
  *  tables still are). A per-book override of the profile's default (undoable event). */
 function enginePolicy(st) {
   const cur = (st.overrides || {}).engine_policy || (st.available.find(p => p.name === st.current) || {}).settings?.engine_policy;
-  const cb = h('input', { type: 'checkbox' }); cb.checked = cur === 'marker_primary';
+  const cb = h('input', { type: 'checkbox', 'data-norange': '1' }); cb.checked = cur === 'marker_primary';
   cb.onchange = () => act(() => api(`${B(S.book.id)}/profile`, { body: { profile: st.current,
     overrides: { ...(st.overrides || {}), engine_policy: cb.checked ? 'marker_primary' : 'cross_check' } } }),
     cb.checked ? 'Το Marker κερδίζει στις διαφωνίες' : 'Διασταύρωση μηχανών').then(refresh);

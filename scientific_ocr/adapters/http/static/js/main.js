@@ -8,6 +8,7 @@ import { healthOnOpen } from './ui/health.js';     // embedded page mode (?embed
 import { onKeydown, showHelp } from './core/keyboard.js';
 import { navStep, render } from './core/nav.js';
 import { installDropZone } from './library/upload.js';
+import { installRangeSelect } from './ui/rangeselect.js';
 import './core/api.js';
 import './ui/feedback.js';
 import './ui/math.js';
@@ -32,6 +33,7 @@ import './inspector/lineage.js';
 import './inspector/page.js';
 
 window.addEventListener('hashchange', render);
+installRangeSelect();            // Shift+click = a range in every checkbox list
 
 $('#btn-back').onclick = () => navStep(-1);
 $('#btn-fwd').onclick = () => navStep(1);

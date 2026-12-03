@@ -98,14 +98,14 @@ export function wizMove(body, st, qs, renderStep, byType) {
   lvl.value = String(st.unit_level);
   body.append(h('p', { class: 'small' }, 'Ό,τι επιλέξεις φεύγει από τη ροή του κειμένου και μπαίνει στο τέλος κάθε ', lvl, ', ομαδοποιημένο ανά είδος. ', infoTip('figuresend')));
   const capCount = (st.entities || []).filter(e => e.granularity === 'block' && e.label && /^(σχημ|εικον|εικ|φωτογ|διαγρ|γραφ|fig|photo|diagram|chart|graph|plot|scheme)/i.test(e.label.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase())).length;
-  const fcb = h('input', { type: 'checkbox' }); fcb.checked = st.move.has('figures');
+  const fcb = h('input', { type: 'checkbox', 'data-norange': '1' }); fcb.checked = st.move.has('figures');
   fcb.onchange = () => { fcb.checked ? st.move.add('figures') : st.move.delete('figures'); renderStep(); };
   const imgRadio = (v, l) => h('label', { class: 'row small' }, (() => { const r = h('input', { type: 'radio', name: 'imgs', disabled: !st.move.has('figures') }); r.checked = st.images === v; r.onchange = () => { st.images = v; renderStep(); }; return r; })(), l);
   body.append(h('div', { class: 'wiz-move-item' }, h('label', { class: 'row' }, fcb, h('b', {}, 'Εικόνες με λεζάντα'),
       h('span', { class: 'small mut' }, ` — μόνο οπτικά στοιχεία που έχουν λεζάντα (~${capCount}), με όλα τα μέρη της λεζάντας. Ποτέ εξισώσεις ή κείμενο που έμεινε ως εικόνα.`)),
     h('div', { style: { marginLeft: '26px' } }, imgRadio('keep', 'με τις εικόνες'), imgRadio('drop', 'μόνο οι λεζάντες (για RAG/LLM)'))));
   const allMargin = (st.entities || []).filter(e => e.placement === 'margin').length;
-  const mcb = h('input', { type: 'checkbox', disabled: !allMargin }); mcb.checked = st.move.has('*@margin');
+  const mcb = h('input', { type: 'checkbox', 'data-norange': '1', disabled: !allMargin }); mcb.checked = st.move.has('*@margin');
   mcb.onchange = () => { mcb.checked ? st.move.add('*@margin') : st.move.delete('*@margin'); renderStep(); };
   body.append(h('div', { class: 'wiz-move-item', style: { marginTop: '8px' } }, h('label', { class: 'row' + (allMargin ? '' : ' mut') }, mcb, h('b', {}, 'Ό,τι βρίσκεται στο περιθώριο'),
     h('span', { class: 'small mut' }, ` (${allMargin}) — σημειώσεις, παραδείγματα, ορισμοί κ.λπ. έξω από το πλαίσιο του κειμένου· η θέση αρκεί, δεν χρειάζεται λεζάντα ή επιβεβαίωση`))));
@@ -200,14 +200,12 @@ export function tabPages(body) {
   body.append(h('div', { class: 'row' }, h('div', { class: 'filters grow' }, filters.map(([k, l]) => h('button', { class: S.filter === k ? 'on' : '', onclick: () => { S.filter = k; renderBook(); } }, l))),
     show.length ? h('button', { class: 'ghost', title: 'Επιλογή όλων των σελίδων που φαίνονται (με το τρέχον φίλτρο)', onclick: () => {
       for (const p of show) allSel ? S.selPages.delete(p.page) : S.selPages.add(p.page); renderBook(); } }, allSel ? 'Αποεπιλογή όλων' : `Επιλογή όλων (${show.length})`) : null));
-  const grid = h('div', { class: 'grid' });
+  const grid = h('div', { class: 'grid', 'data-range-list': `pages:${b.id}` });
   const careful = carefulPages(b), now = (b.progress || {}).page;
   for (const p of show) {
     const cb = h('input', { type: 'checkbox', 'aria-label': `Επιλογή σελίδας ${p.page}`, onclick: (e) => {
       e.stopPropagation();
-      // the range anchor lives in S: renderBook() rebuilds this grid after every click
-      if (e.shiftKey && S.lastPageClicked) { const [a, z] = [S.lastPageClicked, p.page].sort((x, y) => x - y); for (let i = a; i <= z; i++) S.selPages.add(i); }
-      else cb.checked ? S.selPages.add(p.page) : S.selPages.delete(p.page);
+      cb.checked ? S.selPages.add(p.page) : S.selPages.delete(p.page);     // Shift+click ranges: ui/rangeselect.js
       S.lastPageClicked = p.page; renderBook();
     } });
     cb.checked = S.selPages.has(p.page);
