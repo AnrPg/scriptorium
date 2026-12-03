@@ -146,12 +146,29 @@ def _snippet(t: str, size: int = 20) -> str | None:
     return n[i:i + size]
 
 
+class _Finder:
+    """`x in text` for many pieces that mostly come in the text's own order (the content of a book, in reading
+    order): each search starts where the previous piece was found and only a miss searches the whole text. Same
+    answers as `in`; linear instead of pieces × text (a 1,000-page book: ~20 s -> under 1 s)."""
+    def __init__(self, text: str):
+        self.text, self.pos = text, 0
+
+    def __contains__(self, piece: str) -> bool:
+        i = self.text.find(piece, self.pos)
+        if i < 0:
+            i = self.text.find(piece, 0, self.pos + len(piece))
+        if i < 0:
+            return False
+        self.pos = i
+        return True
+
+
 def post_render(c: dict, md: str, out: Path, images: bool = True) -> list[dict]:
     """Audit of the reader-facing Markdown: complete (every text, formula and image of the content is in it),
     clean (no ids, review marks or internal markers leak) and well-bounded (captions inside their figure,
     separators balanced). Excluded furniture must be recorded and must not appear."""
     F = []
-    flat = _norm(md)
+    flat, raw = _Finder(_norm(md)), _Finder(md)
     by_id = {b['id']: b for b in c['blocks']}
     for b in c['blocks']:
         if not in_output(b):
@@ -175,10 +192,10 @@ def post_render(c: dict, md: str, out: Path, images: bool = True) -> list[dict]:
                 F.append(finding('INTEGRITY_CONTENT_NOT_EXPORTED', 'critical', b['page'], [b['id']],
                                  f'text not in the export: {sn!r}', 'fix renderer'))
         elif ch['type'] == 'latex':
-            if (ch.get('latex') or '').strip() not in md:
+            if (ch.get('latex') or '').strip() not in raw:
                 F.append(finding('INTEGRITY_CONTENT_NOT_EXPORTED', 'critical', b['page'], [b['id']], 'formula not in the export',
                                  'fix renderer'))
-        elif images and b.get('source_crop') and b['source_crop']['path'] not in md:
+        elif images and b.get('source_crop') and b['source_crop']['path'] not in raw:
             F.append(finding('INTEGRITY_CONTENT_NOT_EXPORTED', 'critical', b['page'], [b['id']], 'image not in the export',
                              'fix renderer'))
     for path in re.findall(r'!\[[^\]]*\]\(([^)]+)\)', md):
@@ -216,7 +233,7 @@ def rag_export(c: dict, profile: dict, md: str) -> list[dict]:
     them) is in its Markdown. The RAG arranges the content itself (titles lead their paragraph, picture captions
     at the end of their section), and an arrangement may lose a piece: reported like any lost content."""
     from . import rag
-    flat = _norm(md)
+    flat = _Finder(_norm(md))
     lost: dict[str, tuple[int, str]] = {}
     for bid, page, text in rag.expected(c, profile):
         sn = _snippet(text)

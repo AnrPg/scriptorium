@@ -615,7 +615,8 @@ def _publish(out: Path, canonical: dict, inp: _Inputs, spec, stale: int, log: Lo
     else:
         dest.mkdir(parents=True, exist_ok=True)
     atomic_write(dest / 'chapter.md', md)
-    atomic_write(dest / 'canonical.json', json.dumps(canonical, ensure_ascii=False, indent=2))
+    atomic_write(dest / 'canonical.json', json.dumps(canonical, ensure_ascii=False, separators=(',', ':')))   # compact:
+    # a machine file (indenting a 1,000-page book's 140 MB took 1.6 s per build, and every reader parses it)
     atomic_write(dest / 'review_report.html', report.report_html(canonical))
     counts = {'blocks': len(blocks), 'required': sum(b['review'] == 'required' for b in blocks),
               'recommended': sum(b['review'] == 'recommended' for b in blocks),
