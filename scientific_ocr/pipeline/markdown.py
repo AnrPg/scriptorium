@@ -51,15 +51,18 @@ def _figure(n, images: bool, style: str, lab: dict, url) -> str:
 
 
 def markdown(canonical: dict, images: bool = True, style: str = 'tags', pages: set | None = None, image_url=None,
-             options: dict | None = None) -> str:
-    """image_url(path) -> link target (exports rename images to neutral names; default: the book's own path)."""
+             options: dict | None = None, with_ids: bool = False):
+    """image_url(path) -> link target (exports rename images to neutral names; default: the book's own path).
+    with_ids: the same text as a list of pieces {'text', 'ids', 'page'} (the segments each piece comes from: the
+    in-app Markdown view shows the selected segment's piece)."""
     style = style if style in STYLES else 'tags'
     url = image_url or (lambda p: p)
     lang = reading.language(canonical)
     lab = reading.LABELS[lang]
-    out = []
+    out, owner = [], []
     for n in reading.nodes(canonical, pages, options):
         t = n['t']
+        mark = len(out)
         if t == 'heading':
             out.append(_heading(n))
         elif t == 'para':
@@ -91,4 +94,8 @@ def markdown(canonical: dict, images: bool = True, style: str = 'tags', pages: s
         src = reading.excerpt(n)
         if src:                                       # unsettled machine text never travels without its source
             out.append(f'![{lab["source"]}]({url(src)})' if images else f'[{lab["source"]}: σελ. {n["blocks"][0]["page"]}]')
+        owner.extend([n] * (len(out) - mark))
+    if with_ids:
+        return [{'text': x, 'ids': [b['id'] for b in n.get('blocks') or ()],
+                 'page': (n.get('blocks') or [{}])[0].get('page')} for x, n in zip(out, owner)]
     return '\n\n'.join(out) + '\n'

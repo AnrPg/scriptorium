@@ -603,3 +603,5 @@ label.list-item{cursor:pointer}
 .loop-count-bar>span{display:block;height:100%;background:var(--ok);transition:width .3s}
 /* the draft notation (ui/math.js draftForm): what the draft is saved as, decided by what the reviewer writes */
 .draft-notation{margin:4px 0 6px}.draft-as{font-weight:600}.draft-as.is-latex{color:var(--acc)}.draft-as.is-text{color:var(--fg)}
+.md-continuous .md-piece.pv-seg{cursor:pointer;border-radius:3px}.md-continuous .md-piece.pv-seg:hover{background:var(--acc-weak)}
+.md-continuous .md-piece.pv-sel{background:var(--acc-weak);box-shadow:inset 3px 0 0 var(--acc)}

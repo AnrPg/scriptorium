@@ -33,7 +33,7 @@ export function honourReveal(container) {
   const id = S.reveal;
   if (!id || !container) return;
   const t0 = performance.now();
-  const sel = `[data-seg="${CSS.escape(id)}"]`;
+  const sel = `[data-seg="${CSS.escape(id)}"], [data-segs~="${CSS.escape(id)}"]`;   // a joined paragraph names all its parts
   const tick = () => {
     if (S.reveal !== id || !container.isConnected) return;            // superseded by a newer request / view
     const el = container.querySelector(sel);

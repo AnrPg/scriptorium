@@ -40,7 +40,8 @@ def _review(n, reviewer: bool) -> tuple[str, str]:
                                             'unresolved', 'required').index(x['review']) if x['review'] in STATUS_EL else 0)
     st = STATUS_EL.get(worst['review'], '')
     chip = f'<span class="pv-st pv-{worst["review"]}">{escape(st)}</span>' if st else ''
-    return f' class="pv-seg" data-seg="{escape(b["id"])}"', chip
+    ids = ' '.join(x['id'] for x in n['blocks'])
+    return f' class="pv-seg" data-seg="{escape(b["id"])}" data-segs="{escape(ids)}" data-page="{b["page"]}"', chip
 
 
 def _source(n, asset_url, reviewer: bool) -> str:
@@ -97,8 +98,10 @@ def body_html(c: dict, asset_url, reviewer: bool = False, pages: set | None = No
     return '\n'.join(out)
 
 
-def page_html(c: dict, page: int, asset_url, reviewer: bool = True) -> str:
-    html = body_html(c, asset_url, reviewer, {page})
+def page_html(c: dict, page: int, asset_url, reviewer: bool = True, pages: set | None = None) -> str:
+    """The output around a page (`pages`: the window shown; default the page alone) and, for the reviewer, what
+    of THIS page is left out."""
+    html = body_html(c, asset_url, reviewer, pages or {page})
     gone = [b for b in c['blocks'] if b['page'] == page and not in_output(b)] if reviewer else []
     left = [b for b in c['blocks'] if b['page'] == page and in_output(b) and b.get('omitted')] if reviewer else []
     if left:                                            # reviewer only: omitted by the reviewer, never in the output

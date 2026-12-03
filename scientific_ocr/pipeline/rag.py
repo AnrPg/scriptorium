@@ -444,7 +444,8 @@ def html(c: dict, profile: dict, pages: set | None = None) -> str:
     out = []
     for u in units(c, profile, pages):
         seg = (u.get('ids') or [''])[0]
-        a = f' class="pv-seg" data-seg="{escape(seg)}"' if seg else ''
+        a = (f' class="pv-seg" data-seg="{escape(seg)}" data-segs="{escape(" ".join(u["ids"]))}"'
+             f' data-page="{(u.get("pages") or [""])[0]}"') if seg else ''
         t, text = u['t'], u['text']
         if u.get('lead'):                                # titles in front of a table / list / equation / caption
             out.append(f'<div{a}><p class="pv-text pv-lead"><b>{inline_html(u["lead"])}</b></p></div>')
@@ -475,17 +476,20 @@ def html(c: dict, profile: dict, pages: set | None = None) -> str:
     return '\n'.join(out)
 
 
-def markdown(c: dict, profile: dict, pages: set | None = None) -> str:
+def markdown(c: dict, profile: dict, pages: set | None = None, with_ids: bool = False):
+    """The RAG Markdown; with_ids: as pieces {'text', 'ids', 'page'} (the in-app Markdown view)."""
     depth = int(profile.get('heading_depth') or 6)
     out = []
     for u in units(c, profile, pages):
         if u['t'] == 'heading':
-            out.append('#' * max(1, min(u['level'], depth)) + ' ' + u['text'])
+            out.append(('#' * max(1, min(u['level'], depth)) + ' ' + u['text'], u))
         elif u['t'] == 'subheading':
             continue                                     # already leads its paragraph
         else:
-            out.append(u['text'])
-    return '\n\n'.join(out) + '\n'
+            out.append((u['text'], u))
+    if with_ids:
+        return [{'text': t, 'ids': list(u.get('ids') or ()), 'page': (u.get('pages') or [None])[0]} for t, u in out]
+    return '\n\n'.join(t for t, _ in out) + '\n'
 
 
 def _split_long(text: str, max_words: int, lines: bool = False) -> list[str]:

@@ -90,23 +90,41 @@ class ViewsService(ServiceBase):
         return markdown.markdown(c, images=images, style=style, options=_export_options(options))[:chars]
 
     def page_output(self, book_id: str, page: int, style: str = 'tags') -> dict:
-        """The final output of one page: readable HTML preview + the exact markdown slice of the export."""
+        """The final output AROUND a page, as one continuous text: its chapter (pipeline.reading's unit: what an
+        excursus placed at the end of the chapter or section and a paragraph continued from an earlier page need),
+        at least OUTPUT_SPAN pages on each side, at most OUTPUT_MAX_PAGES. Readable HTML (every element names its
+        segments and page: the view scrolls to the selection) + the exact Markdown of the export, in pieces."""
         b = self._book(book_id)
         c = b.canonical()
         if not c or page not in c['source']['pages_processed']:
             raise ServiceError('page not processed yet')
         if style not in markdown.STYLES:
             raise ServiceError('unknown style')
-        pv = b.page_preview(page)                      # the page as rebuilt after your last actions
-        if pv:
-            c = {**c, 'blocks': [x for x in c['blocks'] if x['page'] != page] + pv['blocks']}
+        win = output_window(c, page)
+        pvs = {p: pv for p in win if (pv := b.page_preview(p))}          # pages rebuilt after your last actions
+        if pvs:                                         # each previewed page in its place in the book's order
+            blocks, put = [], set()
+            for x in c['blocks']:
+                if x['page'] in pvs:
+                    if x['page'] not in put:
+                        put.add(x['page'])
+                        blocks.extend(pvs[x['page']]['blocks'])
+                    continue
+                blocks.append(x)
+            c = {**c, 'blocks': blocks}
         url = lambda rel: f'/api/books/{b.id}/{rel}' if rel else ''
         rag_book = ((c.get('profile') or {}).get('settings') or {}).get('name') == 'rag'
-        md = rag.markdown(c, exports.rag_settings(c), {page}) if rag_book else html_preview.page_markdown(c, page, style)
+        pages = set(win)
         # «Αποτέλεσμα» shows THE output of the profile in force: RAG's own rendering (same units as its export)
-        html = rag.html(c, exports.rag_settings(c), {page}) if rag_book else html_preview.page_html(c, page, url)
-        return {'page': page, 'html': html, 'preview': bool(pv), 'rag': rag_book,
-                'markdown': md, 'release_status': c['release_status']}
+        if rag_book:
+            pieces = rag.markdown(c, exports.rag_settings(c), pages, with_ids=True)
+            html = rag.html(c, exports.rag_settings(c), pages)
+        else:
+            pieces = markdown.markdown(c, style=style, pages=pages, with_ids=True)
+            html = html_preview.page_html(c, page, url, pages=pages)
+        return {'page': page, 'pages': [win[0], win[-1]], 'html': html, 'preview': page in pvs, 'rag': rag_book,
+                'pieces': pieces, 'markdown': '\n\n'.join(x['text'] for x in pieces) + '\n',
+                'release_status': c['release_status']}
 
     def raw_fragment(self, book_id: str, raw_file: str, pointer: str | None) -> dict:
         """The exact piece of an engine's raw output a candidate came from (read-only)."""
@@ -170,3 +188,27 @@ def _block_view(x: dict) -> dict:
                                       for r in x['reasons'] if r in REASONS) else None
     return v
 
+
+OUTPUT_SPAN = 2            # pages on each side of the page, at least, in the continuous output view
+OUTPUT_MAX_PAGES = 80      # at most (a chapter longer than this is shown around the page)
+
+
+def output_window(c: dict, page: int) -> list[int]:
+    """The processed pages the output view shows around `page`: from the chapter title (heading level 1, the unit
+    of pipeline.reading) at or before it to the next one (included: what goes to the end of the chapter is shown
+    right before it), widened to OUTPUT_SPAN pages each side, then to the page a paragraph at its start continues
+    from; capped at OUTPUT_MAX_PAGES around the page."""
+    done = sorted(c['source']['pages_processed'])
+    titles = sorted({x['page'] for x in c['blocks'] if x['kind'] == 'heading' and (x.get('heading_level') or 9) <= 1
+                     and in_reader_output(x) and x.get('flow') != 'furniture' and not x.get('toc_entry')})
+    a = max([p for p in titles if p <= page], default=done[0])
+    z = min([p for p in titles if p > page], default=done[-1])
+    a, z = min(a, page - OUTPUT_SPAN), max(z, page + OUTPUT_SPAN)
+    for x in c['blocks']:                               # a paragraph at the window's start continued from before it
+        if x['page'] == a and (frm := (x.get('relations') or {}).get('continues_from')):
+            a = min(a, int(frm[1:frm.index('_')]) if frm[1:frm.index('_')].isdigit() else a)
+    if z - a + 1 > OUTPUT_MAX_PAGES:
+        a = max(a, page - OUTPUT_MAX_PAGES // 2)
+        z = min(z, a + OUTPUT_MAX_PAGES - 1)
+    win = [p for p in done if a <= p <= z]
+    return win or [page]
