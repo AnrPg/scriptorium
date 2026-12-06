@@ -4,7 +4,8 @@ One list of nodes, serialised to Markdown (pipeline.markdown) and to HTML for th
 (pipeline.html_preview). It contains only the book's content and the boundaries a reader needs:
   heading   section title at its level
   para      body text; a paragraph the layout split around an insert or a page break is JOINED into one, and
-            the inserts that interrupted it follow the paragraph (so no sentence is broken by a figure)
+            the inserts that interrupted it follow the paragraph (so no sentence is broken by a figure);
+            intercalated TEXT (a side box, flow 'insert') goes to the end of its chapter (_mark_inserts)
   equation  display formula (LaTeX)
   figure    an insert with its captions (pictures, drawings, charts, tables, captioned equations)
   image     source content kept as an image because it was not transcribed (nothing is dropped silently)
@@ -118,7 +119,7 @@ def nodes(c: dict, pages: set | None = None, options: dict | None = None) -> lis
                 chain.append(n2)
             texts = [chosen_text(x) for x in chain]
             if all(texts):
-                out.append({'t': 'para', 'text': join_texts(texts, 'paragraph'), 'blocks': chain})
+                out.append({'t': 'para', 'text': join_texts(texts, 'paragraph', linked=True), 'blocks': chain})
                 done.update(x['id'] for x in chain)
                 first, last = pos[chain[0]['id']], pos[chain[-1]['id']]
                 for mid in blocks[first + 1:last]:        # what interrupted the paragraph follows it
@@ -154,7 +155,7 @@ def nodes(c: dict, pages: set | None = None, options: dict | None = None) -> lis
 
     for b in blocks:
         emit(b)
-    out = _place_excursus([n for n in out if n], int(opt.get('unit_level') or 1))
+    out = _place_excursus(_mark_inserts([n for n in out if n]), int(opt.get('unit_level') or 1))
     move = set(opt.get('move') or ())
     return _move_to_unit_end(out, move, opt.get('images', 'keep'), int(opt.get('unit_level') or 1), c) if move else out
 
@@ -198,21 +199,76 @@ def _parts_together(blocks: list[dict], exc: dict) -> list[dict]:
     return out
 
 
+def _insert_text(n: dict) -> bool:
+    """A node made only of TEXT the layout marked as intercalated (flow 'insert': a side box, a definition box —
+    «Ένα γραμμομόριο (mole) ισούται με…»), outside any excursus. Figures, tables and equations are not: they keep
+    their place (a figure follows the paragraph it interrupts, an equation is part of the text)."""
+    bl = n.get('blocks') or []
+    return n['t'] in ('para', 'heading') and bool(bl) and all(
+        b.get('flow') == 'insert' and b['kind'] in ('paragraph', 'list_item', 'heading') and not b.get('excursus')
+        for b in bl)
+
+
+def _mark_inserts(nodes_: list[dict]) -> list[dict]:
+    """Intercalated text (_insert_text) never interrupts the course text: every run of it (consecutive insert
+    nodes, at least one of them a paragraph), or a box holding nothing else, becomes a span placed at the END OF
+    THE CHAPTER by _place_excursus, in book order, inside an <aside>-like box. It does not depend on the course
+    paragraph around it being joined: the insert moves either way."""
+    out, i, k = [], 0, 0
+    while i < len(nodes_):
+        n = nodes_[i]
+        if n['t'] == 'box_start':                         # a box keeps its content: it moves whole, or not at all
+            j, depth = i + 1, 1
+            while j < len(nodes_) and depth:
+                depth += {'box_start': 1, 'box_end': -1}.get(nodes_[j]['t'], 0)
+                j += 1
+            inner = [m for m in nodes_[i + 1:j - 1] if m['t'] not in ('box_start', 'box_end', 'group_caption')]
+            if depth == 0 and not n.get('figure') and not n.get('excursus') and inner \
+                    and all(_insert_text(m) for m in inner) and any(m['t'] == 'para' for m in inner):
+                k += 1
+                out.append({**n, 'placement': 'chapter_end', 'span': f'ins{k}'})
+                out.extend(nodes_[i + 1:j - 1])
+                out.append({**nodes_[j - 1], 'span': f'ins{k}'})
+            else:
+                out.extend(nodes_[i:j])
+            i = j
+            continue
+        if _insert_text(n):
+            j = i
+            while j < len(nodes_) and _insert_text(nodes_[j]):
+                j += 1
+            run = nodes_[i:j]
+            if any(m['t'] == 'para' for m in run):
+                k += 1
+                out.append({'t': 'box_start', 'type': 'insert', 'name': '', 'figure': False, 'blocks': [],
+                            'placement': 'chapter_end', 'span': f'ins{k}'})
+                out.extend(run)
+                out.append({'t': 'box_end', 'type': 'insert', 'figure': False, 'blocks': [], 'span': f'ins{k}'})
+            else:
+                out.extend(run)
+            i = j
+            continue
+        out.append(n)
+        i += 1
+    return out
+
+
 def _place_excursus(nodes_: list[dict], level: int) -> list[dict]:
     """An excursus never interrupts the course text (pipeline.excursus): its box goes, by the reviewer's choice,
     to the end of its SECTION ('inplace': right before the next title of the book, like a picture's caption), to the
     end of its chapter ('chapter_end': before the next heading of level <= `level`), or after everything
-    ('book_end'), in book order. A box's own titles (labels of examples, questions) are not section titles."""
+    ('book_end'), in book order. A box's own titles (labels of examples, questions) are not section titles.
+    Intercalated text (_mark_inserts: spans with a 'span' id) goes to the end of its chapter the same way."""
     out, book_end, chapter, section, span = [], [], [], [], None
     for n in nodes_:
         if span is not None:
             span['nodes'].append(n)
-            if n['t'] == 'box_end' and n.get('excursus') == span['id']:
+            if n['t'] == 'box_end' and (n.get('span') or n.get('excursus')) == span['id']:
                 {'book_end': book_end, 'chapter_end': chapter}.get(span['placement'], section).extend(span['nodes'])
                 span = None
             continue
         if n['t'] == 'box_start' and n.get('placement') in ('inplace', 'chapter_end', 'book_end'):
-            span = {'id': n['excursus'], 'placement': n['placement'], 'nodes': [n]}
+            span = {'id': n.get('span') or n['excursus'], 'placement': n['placement'], 'nodes': [n]}
             continue
         if n['t'] == 'heading' and not n.get('generated') and not _box_label(n):
             out.extend(section)

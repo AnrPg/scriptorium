@@ -79,6 +79,10 @@ def markdown(canonical: dict, images: bool = True, style: str = 'tags', pages: s
                        else f'<!-- excursus: {label} -->')
         elif t == 'box_end' and n.get('excursus'):
             out.append('</aside>' if style == 'tags' else '<!-- /excursus -->')
+        elif t == 'box_start' and n.get('type') == 'insert':   # intercalated text, moved to the chapter's end
+            out.append('<aside role="note">' if style == 'tags' else '<!-- note -->')
+        elif t == 'box_end' and n.get('type') == 'insert':
+            out.append('</aside>' if style == 'tags' else '<!-- /note -->')
         elif t == 'box_start':                        # a group of figures is one figure (with its own caption)
             out.append(('<figure>' if n.get('figure') else '<aside>') if style == 'tags'
                        else f'<!-- {"figure" if n.get("figure") else BOX_NAMES[lang]} -->')

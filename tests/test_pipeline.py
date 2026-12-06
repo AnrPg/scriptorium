@@ -1937,3 +1937,30 @@ def test_a_continuation_known_on_one_side_still_joins_and_a_page_preview_keeps_i
     blocks = [blk('a', 'the acetate anion, the corre-', {}), blk('b', 'sponding proton acceptor.', {'continues_from': 'a'})]
     md = markdown.markdown({'blocks': blocks, 'groups': [], 'entities': [], 'excursus': [], 'source': {}, 'pages': []})
     assert 'the corresponding proton acceptor.' in md
+
+
+def test_intercalated_text_goes_to_the_end_of_the_chapter_whether_or_not_the_paragraph_around_it_is_joined():
+    """A text insert (flow 'insert': a definition box between two parts of a course paragraph) never interrupts
+    the course text: it reads at the end of its chapter, right before the next chapter title. Figures keep their
+    place (after the paragraph they interrupt)."""
+    from scientific_ocr.pipeline import markdown, reading
+    def blk(i, kind, text='', flow='main', level=None, page=1, **rel):
+        b = {'id': i, 'page': page, 'kind': kind, 'chosen': {'type': 'text', 'text': text}, 'relations': {**rel},
+             'reasons': [], 'review': 'not_needed', 'reading_order': 0, 'excluded': {}, 'flow': flow}
+        if level:
+            b['heading_level'] = level
+        return b
+    for joined in (True, False):
+        rel_a = {'continues_in': 'p2'} if joined else {}
+        rel_b = {'continues_from': 'p1'} if joined else {}
+        blocks = [blk('h1', 'heading', 'Κεφάλαιο 2', level=1), blk('p1', 'paragraph', 'Ο άνθρακας, το άζωτο', **rel_a),
+                  blk('i1', 'paragraph', 'Ένα γραμμομόριο ισούται με X γραμμάρια.', 'insert'),
+                  blk('i2', 'paragraph', 'Το γραμμάριο συμβολίζεται με g.', 'insert'),
+                  blk('p2', 'paragraph', '(Ν) και το οξυγόνο.', page=2, **rel_b),
+                  blk('h2', 'heading', 'Ενότητα', level=2, page=2), blk('p3', 'paragraph', 'Κι άλλο.', page=2),
+                  blk('h3', 'heading', 'Κεφάλαιο 3', level=1, page=2)]
+        md = markdown.markdown({'blocks': blocks, 'groups': [], 'entities': [], 'source': {}, 'pages': []})
+        order = [md.index(x) for x in ('το άζωτο', '(Ν) και το οξυγόνο', 'Κι άλλο', '<aside role="note">',
+                                       'Ένα γραμμομόριο', 'Το γραμμάριο', '</aside>', 'Κεφάλαιο 3')]
+        assert order == sorted(order), (joined, md)
+        assert ('το άζωτο (Ν) και το οξυγόνο' in md) is joined      # a linked part joins whatever it starts with

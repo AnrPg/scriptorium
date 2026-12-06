@@ -24,13 +24,16 @@ def merged_id(doc_sha: str, merge: dict) -> str:
     return block_id(doc_sha, int(merge['page']), 'merge:' + merge['id'])
 
 
-def join_texts(parts: list[str], kind: str) -> str:
+def join_texts(parts: list[str], kind: str, linked: bool = False) -> str:
+    """linked: the parts are a CONTINUATION already established (pipeline.flow or the reviewer) — one paragraph,
+    so they join with a space whatever the next part starts with («το άζωτο» + «(Ν) και…»); otherwise the text
+    decides (continues()) whether a paragraph break lies between them."""
     out = parts[0]
     for nxt in parts[1:]:
         prev = out.rstrip()
         if prev.endswith(('-', '‐')) and nxt[:1].isalpha():
             out = prev[:-1] + nxt.lstrip()                  # re-join a hyphenated word
-        elif kind in ('caption', 'heading') or continues(prev, nxt):
+        elif linked or kind in ('caption', 'heading') or continues(prev, nxt):
             out = prev + ' ' + nxt.lstrip()
         else:
             out = prev + '\n\n' + nxt.lstrip()
