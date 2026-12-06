@@ -522,12 +522,26 @@ def _reviewer_inserts(human) -> frozenset:
                      for m in e.get('members', []))
 
 
+def _equations(human, struct) -> frozenset:
+    """Segments categorised as equations: the reviewer's equation entities (pipeline.flow: equations inherit the
+    text's role)."""
+    return frozenset(m for e in human['assigned'].values() if e.get('entity_type') in flow.EQUATION_TYPES
+                     for m in e.get('members', []))
+
+
+def _margin(entity_list) -> frozenset:
+    """Segments in the margin (sidenotes, margin-placed entities): an equation there stays an insert."""
+    return frozenset(m for e in entity_list if e.get('placement') == 'margin' or e.get('type') == 'sidenote'
+                     for m in e.get('members') or [])
+
+
 def _box_strands(group_list, entity_list) -> dict[str, str]:
     """segment id -> box strand (pipeline.flow) for every segment categorised as something special: a group with
     a type (example, question, box, figure with text…) or an entity that is not plain visual content (question,
     key terms, historical note, toc…; low-confidence guesses excluded). A segment in several boxes belongs to the
     largest (a solution continues inside its example)."""
-    cands = [(f'g:{g["id"]}', g['members']) for g in group_list if g.get('type') and g['type'] != 'other']
+    # an equation with its explanation is course text, not a box (pipeline.flow: equations)
+    cands = [(f'g:{g["id"]}', g['members']) for g in group_list if g.get('type') and g['type'] not in ('other', 'equation_group')]
     cands += [(f'e:{e["key"]}', e['members']) for e in entity_list
               if e.get('type') and family_of(e['type']) not in (None, 'insert')
               and (e.get('verified') or e.get('confidence') != 'low')]
@@ -549,7 +563,8 @@ def _entity_excursus(blocks, pages, struct, human) -> None:
 def _final_flow(blocks, struct, human) -> None:
     """Reading flow again once the boxes and entities of the whole book are known (every categorised segment is
     an insert by default and reads in its own strand), then the excursus suggestions that depend on it."""
-    flow.annotate(blocks, _reviewer_inserts(human), _box_strands(struct['groups'], struct.get('entities') or []))
+    flow.annotate(blocks, _reviewer_inserts(human), _box_strands(struct['groups'], struct.get('entities') or []),
+                  _equations(human, struct), _margin(struct.get('entities') or []))
     struct['excursus_suggestions'] = excursus.suggest(blocks, set(human['dismissed']), flow.continues)
 
 

@@ -1964,3 +1964,22 @@ def test_intercalated_text_goes_to_the_end_of_the_chapter_whether_or_not_the_par
                                        'Ένα γραμμομόριο', 'Το γραμμάριο', '</aside>', 'Κεφάλαιο 3')]
         assert order == sorted(order), (joined, md)
         assert ('το άζωτο (Ν) και το οξυγόνο' in md) is joined      # a linked part joins whatever it starts with
+
+
+def test_an_equation_inherits_the_role_and_box_of_the_text_around_it():
+    """User, 2026-12-06: whatever reads a segment as an equation (kind, engine label, entity, «Εξίσωση με επεξήγηση»
+    group) it is not an insert of its own: in the course text it is course text, inside a box it is in that box;
+    only a margin equation (sidenote) or the reviewer's own choice keeps it an insert."""
+    from scientific_ocr.pipeline import flow
+    def blk(i, kind, text='x', **kw):
+        return {'id': i, 'page': 1, 'kind': kind, 'chosen': {'type': 'text', 'text': text}, 'relations': {}, **kw}
+    bl = [blk('t1', 'paragraph', 'Τώρα, αν επιστρέψουμε στην εξίσωση:'), blk('e1', 'math'),
+          blk('e2', 'paragraph', engine_label='marker:Equation'), blk('t2', 'paragraph', 'μπορούμε να δούμε ότι'),
+          blk('b1', 'paragraph', 'Μέσα στο πλαίσιο:'), blk('e3', 'math'),
+          blk('m1', 'math'), blk('e4', 'math', flow_override='insert')]
+    flow.annotate(bl, boxes={'b1': 'g:G1'}, aside=frozenset({'m1'}))
+    f = {b['id']: b['flow'] for b in bl}
+    assert f['e1'] == f['e2'] == 'main' and f['t2'] == 'main'
+    assert f['e3'] == 'insert' and flow.strand_of(bl[5], {'b1': 'g:G1', 'e3': 'g:G1'}) == 'g:G1'
+    assert f['m1'] == 'insert' and f['e4'] == 'insert'
+    assert not bl[2]['relations'].get('continues_from')              # a formula read as text never takes a link

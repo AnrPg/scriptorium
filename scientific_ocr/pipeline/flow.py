@@ -9,6 +9,11 @@ categorised as one (an entity type of the 'insert' family: figure, table, equati
 excerpt. A TEXT segment (paragraph, list item, heading…) stays body text even while its output is an image
 (unreadable, image only, OCR pending): it is still part of the argument and may continue a paragraph.
 The reviewer's set_flow overrides any of these.
+EQUATIONS are the exception (user, 2026-12-06): a segment read as an equation in ANY way — its kind, an engine
+label (Marker 'Equation', Docling 'formula'), an equation entity, a member of an «Εξίσωση με επεξήγηση» group — is
+part of the sentence around it, never an insert of its own: it INHERITS the role and the box of the text around it
+(the text before it; the text after it when nothing comes before). In the course text it is course text; inside a
+box or an excursus it belongs to that box. Only an equation in the margin (a sidenote) keeps the insert default.
   furniture  running headers/footers/page numbers (not part of the argument of the text)
 and body paragraphs that the page layout split (a sentence interrupted by an insert or a page break) are linked
 with relations.continues_in / relations.continues_from, so a linear reader knows exactly where the interrupted
@@ -39,6 +44,39 @@ def role(b: dict, by_id: dict | None = None, inserts: frozenset = frozenset()) -
     if b['kind'] in INSERT_KINDS or b['id'] in inserts:     # visual kind, or categorised as visual by the reviewer
         return 'insert'
     return 'main'                                      # text segments: even when shown as an image for now
+
+
+EQUATION_LABELS = re.compile(r':(?:equation|formula)\b', re.I)        # engine labels: marker:Equation, docling:formula
+EQUATION_TYPES = {'equation', 'chemical_equation'}
+
+
+def is_equation(b: dict, equations: frozenset = frozenset()) -> bool:
+    """Read as an equation in any way (module doc); `equations`: ids categorised so (reviewer or groups)."""
+    return b['kind'] in EQUATION_KINDS or b['id'] in equations or bool(EQUATION_LABELS.search(b.get('engine_label') or '')) \
+        or any(e.get('type') in EQUATION_TYPES for e in b.get('entities') or [])
+
+
+def _inherit(blocks, by_id, inserts, boxes, equations, aside) -> dict[str, str]:
+    """Equations take the role and the box of the text around them (module doc). Mutates `boxes` (an equation
+    leaves a box its neighbour is not in, and joins the neighbour's). Returns {equation id: role}."""
+    eq = [i for i, b in enumerate(blocks) if is_equation(b, equations) and b['kind'] not in ('caption', 'heading')
+          and b.get('flow_override') not in ('main', 'insert') and b['id'] not in aside and not b.get('excluded')]
+    ids = {blocks[i]['id'] for i in eq}
+
+    def text(b) -> bool:
+        return not b.get('excluded') and b['id'] not in ids and b['kind'] not in NEVER_CONTINUES | {'caption'}
+
+    out = {}
+    for i in eq:
+        b = blocks[i]
+        n = next((x for x in reversed(blocks[:i]) if text(x)), None) or next((x for x in blocks[i + 1:] if text(x)), None)
+        if n is None:
+            continue
+        boxes.pop(b['id'], None)
+        if n['id'] in boxes:
+            boxes[b['id']] = boxes[n['id']]
+        out[b['id']] = role(n, by_id, inserts | frozenset(boxes))
+    return out
 
 
 def _text(b) -> str:
@@ -82,7 +120,8 @@ def strand_of(b: dict, boxes: dict) -> str:
     return f'x:{b.get("excursus_root") or b["excursus"]}' if b.get('excursus') else 'main'   # parts: one strand
 
 
-def annotate(blocks: list[dict], inserts: frozenset = frozenset(), boxes: dict | None = None):
+def annotate(blocks: list[dict], inserts: frozenset = frozenset(), boxes: dict | None = None,
+             equations: frozenset = frozenset(), aside: frozenset = frozenset()):
     """Mutates blocks (in final reading order): sets b['flow'] and continuation relations.
 
     `boxes`: segment id -> box strand, for segments CATEGORISED as something special (an example, a question, a
@@ -91,13 +130,16 @@ def annotate(blocks: list[dict], inserts: frozenset = frozenset(), boxes: dict |
     by an insert, a box, an excursus of many pages or a page break continues the last COURSE paragraph, and a
     paragraph of an excursus continues the same excursus — both may happen on the same page.
     relations.continues_strand names the context of a continuation; interrupted_by lists what lies between
-    (single inserts by id; a whole box, excursus or stretch of course text once)."""
-    boxes = boxes or {}
-    boxed = frozenset(boxes)
+    (single inserts by id; a whole box, excursus or stretch of course text once).
+    `equations`: ids categorised as equations (reviewer entities, equation groups); `aside`: ids in the margin
+    (sidenotes) — an equation there keeps the insert default."""
+    boxes = dict(boxes or {})
     by_id = {b['id']: b for b in blocks}
+    inherited = _inherit(blocks, by_id, inserts, boxes, equations, aside)
+    boxed = frozenset(boxes)
     last: dict[str, tuple[dict, int]] = {}
     for i, b in enumerate(blocks):
-        b['flow'] = role(b, by_id, inserts | boxed)
+        b['flow'] = inherited.get(b['id']) or role(b, by_id, inserts | boxed)
         for k in ('continues_in', 'continues_from', 'interrupted_by', 'continues_strand'):
             b['relations'].pop(k, None)
         if b['flow'] == 'furniture':
@@ -110,6 +152,9 @@ def annotate(blocks: list[dict], inserts: frozenset = frozenset(), boxes: dict |
                 last.pop(key, None)                    # a heading starts new text in its own context only
             continue                                   # (a box's label «ΕΡΩΤΗΣΗ 6-2» is not a heading of the course
                                                        # text: the course paragraph it interrupts still continues)
+        if b['id'] in inherited:
+            continue                                   # an equation (any reading of it) is not a text part: the
+                                                       # sentence runs through it, never ends or resumes in it
         if b['kind'] in NEVER_CONTINUES and not (b['kind'] == 'excerpt' and b['flow'] == 'main'):
             continue                                   # an excerpt with text in the course text IS text: the text a
         prev = last.get(key)                           # continuation resumes may be one (never skipped over)
@@ -125,7 +170,7 @@ def annotate(blocks: list[dict], inserts: frozenset = frozenset(), boxes: dict |
                     continue
                 k = strand_of(x, boxes)
                 if k == key:
-                    if x.get('flow') == 'insert' and x['kind'] not in EQUATION_KINDS:   # a formula is part of the
+                    if x.get('flow') == 'insert' and x['kind'] not in EQUATION_KINDS and x['id'] not in inherited:   # a formula is part of the
                         breaks.append(x['id'])                                         # text: it interrupts nothing
                 elif k not in seen:
                     seen.add(k)
