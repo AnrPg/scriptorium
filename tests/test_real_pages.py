@@ -88,7 +88,7 @@ def test_book_rule_does_not_override_independent_reading(real):
 
 @pytest.mark.skipif(not (CHEM_RUN / 'canonical.json').exists(), reason='library/chem not present')
 def test_chem_equilibrium_arrow_error_is_caught():
-    """Source: HCN(aq) + H2O(l) ⇌ H3O+(aq) + CN−(aq). Marker wrote →, UniMERNet ⟹: conflict, LaTeX withheld."""
+    """Source: HCN(aq) + H2O(l) ⇌ H3O+(aq) + CN−(aq). Marker wrote →, UniMERNet ⟹: conflict; Marker's LaTeX kept, crop shown, review required."""
     c = json.loads((CHEM_RUN / 'canonical.json').read_text())
     hcn = next(b for b in c['blocks'] if b['kind'] == 'chemical_reaction'
                and any('HCN' in str(x.get('latex')) for x in b['candidates'] if x['engine'] == 'marker'))
@@ -96,7 +96,7 @@ def test_chem_equilibrium_arrow_error_is_caught():
     if hcn.get('decisions'):                     # the reviewer settled it: the human value, with ⇌, is the content
         assert 'rightleftharpoons' in hcn['chosen'].get('latex', '') and hcn['content_source'] == 'human'
     else:
-        assert hcn['chosen']['type'] == 'image_only' and hcn['display_crop']
+        assert hcn['chosen']['type'] == 'latex' and hcn['display_crop'] and hcn['review'] == 'required'
     agree = [b for b in c['blocks'] if b['kind'] == 'chemical_reaction' and 'MARKER_UNIMERNET_AGREE' in b['reasons']]
     # machine agreement never removes the crop of chemistry; only a reviewer's approval does
     assert agree and all(b['display_crop'] or b['review'] == 'approved' for b in agree)

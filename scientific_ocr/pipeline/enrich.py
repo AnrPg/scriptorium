@@ -66,7 +66,9 @@ def _equation(b, r):
         if b['review'] == 'not_needed':
             b['review'] = 'recommended'
     else:
-        b['chosen'] = {'type': 'image_only', 'provenance': 'source_crop', 'withheld_latex': mk}
+        # Marker's reading is preferred (CLAUDE.md: Marker's LaTeX first for equations): it stays the content, the
+        # source image is shown next to it and the conflict is a required review, never accepted silently.
+        b['display_crop'] = True
         flag(b, 'EQUATION_CONFLICT')
     for issue in sorted(set(glyph_issues(mk) + glyph_issues(r.get('latex') or ''))):
         flag(b, issue)
