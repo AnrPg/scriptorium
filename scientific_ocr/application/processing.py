@@ -91,7 +91,10 @@ def prepare_source(pdf: Path, out: Path, pages_spec: str | None, log: Log, progr
             'page_count': len(info), 'pages_processed': pages,
             'page_dims_pt': {str(p['page']): [p['width'], p['height']] for p in info if p['page'] in pages},
             'text_layer': {str(p['page']): p['has_text_layer'] for p in info if p['page'] in pages},
-            'rasters': rasters, 'coord_system': 'PDF points, origin TOPLEFT, bbox [x0,y0,x1,y1]; pages 1-based'}
+            'rasters': rasters, 'coord_system': 'PDF points, origin TOPLEFT, bbox [x0,y0,x1,y1]; pages 1-based',
+            # pages moved by application.compose keep their identity (core.model.PageIdentity)
+            **({'page_origin': prev['page_origin']} if prev.get('page_origin') else {}),
+            **({'composed_from': prev['composed_from']} if prev.get('composed_from') else {})}
     atomic_write(out / 'source' / 'source.json', json.dumps(meta, indent=2))
     log(f'source sha256={sha[:12]} requested={requested} processed={pages}')
     return {**meta, 'requested': requested}

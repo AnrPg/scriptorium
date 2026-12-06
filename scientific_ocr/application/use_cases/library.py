@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
 import uuid
@@ -16,7 +17,7 @@ from ...core.vocabulary import EXCURSUS_PLACEMENTS, EXCURSUS_TYPES, GROUP_TYPES
 from ...pipeline import engine_json, markdown, references
 from ...pipeline.overlay import COMMANDS
 from .. import exports
-from ...adapters.storage import NotFound, natural_key, page_order
+from ...adapters.storage import NotFound, natural_key, page_order, slug
 from .base import PROFILES, ServiceBase, ServiceError, _now, variants_job  # noqa: F401
 from .export import _entity_types
 
@@ -299,6 +300,106 @@ class LibraryService(ServiceBase):
         label = ', '.join(map(str, todo)) if len(todo) <= 6 else f'{len(todo)} σελίδες'
         self._reproject(b, f'{"Επαναφορά" if restore else "Αφαίρεση"} σελ. {label}')
         return {'events': out, 'pages': todo}
+
+    # ---------------------------------------------------------------- composing books (application.compose)
+    def insert_pages(self, book_id: str, files: list[Path], names: list[str], after: int, order: str = 'manual') -> dict:
+        """New page images into a book, after page `after` (0 = before the first page). The book is recomposed by
+        a job (every decision and OCR kept; the old version goes to the trash), rebuilt, and the new pages are
+        processed."""
+        b = self._book(book_id)
+        n = b.page_count()
+        try:
+            after = int(after)
+        except (TypeError, ValueError):
+            raise ServiceError('after: a page number')
+        if not 0 <= after <= n:
+            raise ServiceError(f'after: 0..{n}')
+        if not files:
+            raise ServiceError('no images')
+        if len(names) != len(files):
+            raise ServiceError('one original name per image')
+        self._not_busy(b)
+        pdf = self.lib.staging() / f'insert-{b.id}-{uuid.uuid4().hex[:8]}.pdf'
+        try:
+            info = pdfio.images_to_pdf(files, pdf)
+        except pdfio.UnsupportedImage as exc:
+            raise ServiceError(str(exc))
+        finally:
+            for f in files:
+                f.unlink(missing_ok=True)
+        k = len(files)
+        new = {'pdf': str(pdf), 'names': list(names), 'dpi': [i['dpi'] for i in info], 'order': order}
+        parts = ([{'book': b.id, 'first': 1, 'last': after}] if after else []) + [new] + \
+                ([{'book': b.id, 'first': after + 1, 'last': n}] if after < n else [])
+        first, last = after + 1, after + k
+        where = 'στην αρχή' if after == 0 else f'μετά τη σελ. {after}'
+        process = {'kind': 'process', 'lane': 'heavy', 'label': f'Επεξεργασία των νέων σελίδων {first}–{last}',
+                   'args': ['process', '--book', str(b.dir), '--pages', f'{first}-{last}'], 'then': variants_job(b)}
+        job = self._compose(b, b.id, b.settings()['title'], parts, f'Προσθήκη {k} σελίδων {where}', then=process)
+        return {'job': job, 'pages': [first, last], 'book': b.id}
+
+    def insert_pages_from_disk(self, book_id: str, paths: list[str], after: int, order: str = 'manual',
+                               base: str | None = None) -> dict:
+        """insert_pages from page images on disk (the in-app file browser / macOS picker); originals are copied."""
+        files = [self._home_file(x, pdfio.IMAGE_SUFFIXES) for x in paths or []]
+        if not files:
+            raise ServiceError('no images')
+        root = Path(base).expanduser().resolve() if base else None
+        names = [str(f.relative_to(root)) if root and root in f.parents else f.name for f in files]
+        staged = []
+        for f in files:
+            dst = self.lib.staging() / f'{uuid.uuid4().hex[:8]}-{f.name}'
+            shutil.copy2(f, dst)
+            staged.append(dst)
+        return self.insert_pages(book_id, staged, names, after, order)
+
+    def merge_books(self, book_ids: list[str], title: str | None = None) -> dict:
+        """Books -> ONE book, in the order given; each book's decisions are kept and stay its own (application.compose).
+        The merged books go to the trash (restorable)."""
+        ids = list(dict.fromkeys(book_ids or []))
+        if len(ids) < 2:
+            raise ServiceError('choose at least two books')
+        books = [self._book(i) for i in ids]
+        for b in books:
+            self._not_busy(b)
+        shas = [(b.settings().get('source') or {}).get('sha256') for b in books]
+        if len(set(shas)) < len(shas):
+            raise ServiceError('two of these books have the same source PDF')
+        prof = {b.id: b.events.state()['scope'] for b in books}
+        if len(set(prof.values())) > 1:
+            raise ServiceError('the books show different output profiles (' + ', '.join(f'{k}: {v}' for k, v in prof.items())
+                               + '): switch one so both show the same before merging')
+        title = (title or '').strip() or ' + '.join(b.settings()['title'] for b in books)
+        base = slug(title)
+        target, i = base, 2
+        while (self.lib.root / target).exists():
+            target, i = f'{base}-{i}', i + 1
+        parts = [{'book': b.id, 'first': 1, 'last': b.page_count()} for b in books]
+        rebuild = {'kind': 'reproject', 'lane': 'light', 'book': target, 'label': 'Πρώτη κατασκευή του ενιαίου βιβλίου',
+                   'args': ['reproject', '--book', str(self.lib.root / target)],
+                   'then': {'kind': 'variants', 'lane': 'light', 'label': 'Προεπεξεργασία των άλλων προφίλ (στο παρασκήνιο)',
+                            'args': ['variants', '--book', str(self.lib.root / target)]}}
+        job = self._compose(books[0], target, title, parts, f'Συγχώνευση {len(books)} βιβλίων → «{title}»', rebuild=rebuild)
+        return {'job': job, 'book': target}
+
+    def _not_busy(self, b):
+        if self.jobs.busy(b.id):
+            raise ServiceError(f'«{b.settings()["title"]}»: wait for its running job (or stop it) first')
+
+    def _compose(self, b, target: str, title: str, parts: list[dict], label: str, then: dict | None = None,
+                 rebuild: dict | None = None) -> dict:
+        """Queue the composition (a heavy job: it runs after any OCR in progress), then the new book's build."""
+        from ..compose import ComposeError, validate
+        try:
+            validate(self.lib, parts)
+        except ComposeError as exc:
+            raise ServiceError(str(exc))
+        spec = self.lib.staging() / f'compose-{uuid.uuid4().hex[:8]}.json'
+        spec.write_text(json.dumps({'library': str(self.lib.root), 'target': target, 'title': title, 'parts': parts},
+                                   ensure_ascii=False), encoding='utf-8')
+        rebuild = rebuild or {'kind': 'reproject', 'lane': 'light', 'book': target, 'label': 'Ενημέρωση βιβλίου (νέα αρίθμηση)',
+                              'args': ['reproject', '--book', str(self.lib.root / target)], **({'then': then} if then else {})}
+        return self.jobs.submit(b.id, 'compose', ['compose', '--spec', str(spec)], label, then=rebuild)
 
     # ---------------------------------------------------------------- processing
     def process(self, book_id: str, pages: str | None) -> dict:

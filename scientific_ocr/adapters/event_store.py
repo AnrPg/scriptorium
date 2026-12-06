@@ -179,8 +179,8 @@ def fold(evs: list[dict], profile: str | None = None) -> dict:
             groups.pop(ev['group_id'], None)
         elif t == 'suggestion_dismiss':
             dismissed.add(ev['key'])
-        elif t == 'class_accept':
-            accepts[ev['reason']] = ev
+        elif t == 'class_accept':                       # the last one per reason (and page range) wins
+            accepts[(ev['reason'], tuple(ev.get('pages') or ()))] = ev
         elif t == 'entity_confirm':
             entities[ev['key']] = ev
         elif t == 'entity_assign':

@@ -49,8 +49,22 @@ def main(argv=None) -> int:
     p.add_argument('--page', type=int, default=3)
     p.add_argument('--work', type=Path, default=Path('smoke/readiness'))
     p.add_argument('--skip-layout', action='store_true')
+    p = sub.add_parser('compose', help='insert pages into a book / merge books (application.compose)')
+    p.add_argument('--spec', type=Path, required=True)
     a = ap.parse_args(argv)
+    book = getattr(a, 'book', None) or (a.output if a.cmd == 'run' else None)
+    if book is not None:                   # a job works on ONE book: its page identities apply to all it computes
+        from .application.projection import book_identity
+        from .core.model import identity_scope
+        with identity_scope(book_identity(book.resolve())):
+            return _run(a)
+    return _run(a)
 
+
+def _run(a) -> int:
+    if a.cmd == 'compose':
+        from .application import compose
+        return compose.run_spec(a.spec.resolve())
     if a.cmd == 'ui':
         from .adapters.http.server import serve
         from .adapters.storage import Library

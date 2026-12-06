@@ -224,6 +224,26 @@ class Handler(BaseHTTPRequestHandler):
     def trash(self, bid):
         self._json(200, self.app.trash(bid))
 
+    @route('POST', r'/api/books/([\w.-]+)/pages/insert')
+    def pages_insert(self, bid):
+        body = self._body()
+        files = [self.app.staging_file(t) for t in body.get('tokens', [])]
+        if any(not f.is_file() or f.suffix.lower() not in pdfio.IMAGE_SUFFIXES for f in files):
+            raise ServiceError('unknown or unsupported upload')
+        self._json(200, self.app.insert_pages(bid, files, body.get('names') or [f.name for f in files],
+                                              body.get('after'), body.get('order') or 'manual'))
+
+    @route('POST', r'/api/books/([\w.-]+)/pages/insert-from-disk')
+    def pages_insert_disk(self, bid):
+        body = self._body()
+        self._json(200, self.app.insert_pages_from_disk(bid, body.get('paths') or [], body.get('after'),
+                                                        body.get('order') or 'manual', body.get('base')))
+
+    @route('POST', r'/api/books/merge')
+    def books_merge(self):
+        body = self._body()
+        self._json(200, self.app.merge_books(body.get('ids') or [], body.get('title')))
+
     @route('POST', r'/api/books/([\w.-]+)/pages/remove')
     def pages_remove(self, bid):
         self._json(200, self.app.remove_pages(bid, self._body().get('pages'), self._actor()))

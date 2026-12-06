@@ -336,6 +336,19 @@ def images_to_pdf(images: list[Path], dest: Path) -> list[dict]:
 
 
 
+def concat_pdf(parts: list[tuple[Path, int, int]], dest: Path) -> int:
+    """Pages first..last (1-based) of each PDF, in order, into one PDF. Page objects are copied as they are (the
+    scan's pixels, size and text layer unchanged). Returns the page count."""
+    out = pymupdf.open()
+    for src, first, last in parts:
+        with pymupdf.open(src) as doc:
+            out.insert_pdf(doc, from_page=first - 1, to_page=last - 1)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    n = out.page_count
+    out.save(dest, garbage=1, deflate=True)
+    return n
+
+
 def paper_tone(png: Path) -> list[float]:
     """Background colour of a crop as [R, G, B]: the median colour of its brightest 40% of pixels, i.e. the
     paper or box shading behind the print. Grey AND coloured textbook boxes differ from plain paper."""

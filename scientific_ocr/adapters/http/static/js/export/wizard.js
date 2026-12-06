@@ -1,3 +1,4 @@
+import { insertPagesDialog } from '../library/compose.js';
 import { carefulPages, renderBook } from '../book/book.js';
 import { ENT, entName, famName, famOf } from '../book/entities.js';
 import { B, api } from '../core/api.js';
@@ -215,7 +216,9 @@ export function tabPages(body) {
   const allSel = show.length > 0 && show.every(p => S.selPages.has(p.page));
   body.append(h('div', { class: 'row' }, h('div', { class: 'filters grow' }, filters.map(([k, l]) => h('button', { class: S.filter === k ? 'on' : '', onclick: () => { S.filter = k; renderBook(); } }, l))),
     show.length ? h('button', { class: 'ghost', title: 'Επιλογή όλων των σελίδων που φαίνονται (με το τρέχον φίλτρο)', onclick: () => {
-      for (const p of show) allSel ? S.selPages.delete(p.page) : S.selPages.add(p.page); renderBook(); } }, allSel ? 'Αποεπιλογή όλων' : `Επιλογή όλων (${show.length})`) : null));
+      for (const p of show) allSel ? S.selPages.delete(p.page) : S.selPages.add(p.page); renderBook(); } }, allSel ? 'Αποεπιλογή όλων' : `Επιλογή όλων (${show.length})`) : null,
+    h('button', { title: 'Νέες εικόνες σελίδων μέσα στο βιβλίο, σε όποια θέση θέλεις (π.χ. μετά τη σελ. 57)', disabled: !!b.job,
+      onclick: () => insertPagesDialog(b, S.selPages.size ? Math.max(...S.selPages) : b.pages.length) }, '＋ Προσθήκη σελίδων…')));
   const grid = h('div', { class: 'grid', 'data-range-list': `pages:${b.id}` });
   const careful = carefulPages(b), now = (b.progress || {}).page;
   for (const p of show) {

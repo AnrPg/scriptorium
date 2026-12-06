@@ -4,6 +4,7 @@ import { S, go } from '../core/state.js';
 import { RELEASE_EL } from '../core/strings.js';
 import { chooseOrder, naturalCompare, orderInfo, pickFiles } from '../library/upload.js';
 import { act, modal, toast } from '../ui/feedback.js';
+import { mergeDialog } from './compose.js';
 
 // ------------------------------------------------------------------ import from disk (server-side copy)
 const dirName = (p) => p.replace(/\/+$/, '').split('/').pop();
@@ -121,6 +122,8 @@ export async function renderLibrary() {
     const chosen = S.books.filter(b => S.selBooks.has(b.id));
     page.append(h('div', { class: 'actionbar' }, `${chosen.length} επιλεγμένα`,
       h('button', { class: 'ghost', style: { color: '#fff' }, onclick: () => { S.selBooks.clear(); renderLibrary(); } }, 'Καθαρισμός'),
+      chosen.length >= 2 ? h('button', { disabled: chosen.some(b => b.job), title: chosen.some(b => b.job) ? 'Σταμάτησε πρώτα τις εργασίες που τρέχουν' : 'Ένα βιβλίο από τα επιλεγμένα· διαλέγεις τη σειρά τους',
+        onclick: () => mergeDialog(chosen) }, 'Συγχώνευση…') : null,
       h('button', { class: 'danger', disabled: chosen.some(b => b.job), title: chosen.some(b => b.job) ? 'Σταμάτησε πρώτα τις εργασίες που τρέχουν' : '', onclick: () => trashBooks(chosen) }, 'Μεταφορά στον κάδο')));
   }
   page.append(h('div', { class: 'card' }, h('table', { class: 'table' },

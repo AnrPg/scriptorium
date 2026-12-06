@@ -208,7 +208,8 @@ class JobQueue:
             # an interrupted engine may have left helper servers behind (see extraction.reap_engine_servers)
             extraction.reap_engine_servers(log=lambda m: _append_line(logf, m))
         if state == 'done' and job.get('then'):
-            self.submit(job['book'], **job['then'])
+            then = dict(job['then'])                  # 'book': a follow-up on another book (e.g. a merge's result)
+            self.submit(then.pop('book', job['book']), **then)
 
     def _persist(self):
         keep = sorted(self.jobs.values(), key=lambda j: j['created'])[-HISTORY:]

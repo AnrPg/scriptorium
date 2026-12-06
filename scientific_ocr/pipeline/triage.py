@@ -71,7 +71,16 @@ def stats(outcomes: list[tuple[str, str]]) -> dict:
 def apply(blocks: list[dict], prior: list[tuple[str, str]], accepts: list[dict]) -> dict:
     st = stats(collect(blocks) + prior)
     reliable = {r for r, v in st.items() if not v['critical'] and v['n'] >= MIN_EVIDENCE and v['upper'] <= MAX_ERROR}
-    accepted = {a['reason']: a for a in accepts if not critical(a['reason'])}
+    # an acceptance may hold for a page range only ('pages': [first, last]; a merged book keeps each book's own)
+    by_reason: dict[str, list[dict]] = defaultdict(list)
+    for a in accepts:
+        if not critical(a['reason']):
+            by_reason[a['reason']].append(a)
+
+    def accepted_on(r: str, page: int) -> dict | None:
+        return next((a for a in reversed(by_reason.get(r, [])) if not a.get('pages')
+                     or a['pages'][0] <= page <= a['pages'][-1]), None)
+    accepted = set(by_reason)
     lowered, sampled = 0, 0
     for b in blocks:
         if b.get('decisions') or b['review'] not in ('required', 'recommended'):
@@ -80,9 +89,10 @@ def apply(blocks: list[dict], prior: list[tuple[str, str]], accepts: list[dict])
             continue
         mandatory = {r for r in b['reasons'] if REASONS.get(r) and REASONS[r].review == 'required'}
         open_reasons = {r for r in b['reasons'] if REASONS.get(r) and REASONS[r].review in ('required', 'recommended')}
-        if open_reasons and open_reasons <= set(accepted):
+        hits = {r: accepted_on(r, b['page']) for r in open_reasons}
+        if open_reasons and all(hits.values()):
             b['review'] = 'accepted'
-            flag(b, 'ACCEPTED_BY_SAMPLING', events=[accepted[r]['seq'] for r in open_reasons])
+            flag(b, 'ACCEPTED_BY_SAMPLING', events=[hits[r]['seq'] for r in open_reasons])
             sampled += 1
         elif b['review'] == 'required' and mandatory and mandatory <= reliable:
             b['review'] = 'recommended'
