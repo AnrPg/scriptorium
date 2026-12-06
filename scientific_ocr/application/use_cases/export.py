@@ -12,7 +12,11 @@ from .base import PROFILES, ServiceBase, ServiceError, _now  # noqa: F401
 
 class ExportService(ServiceBase):
     # ---------------------------------------------------------------- export
-    def export(self, book_id: str, fmt: str, style: str = 'tags', options: dict | None = None) -> tuple[bytes, str, str]:
+    def export(self, book_id: str, fmt: str, style: str = 'tags', options: dict | None = None,
+               draft: bool = False) -> tuple[bytes, str, str]:
+        """`draft`: a TEST export the reviewer confirmed although the review is not finished (open required items,
+        critical findings): nothing is refused for that and nothing is changed — the open items stay open; the file
+        is named «…_draft»."""
         b = self._book(book_id)
         c = b.canonical()
         if not c:
@@ -26,10 +30,10 @@ class ExportService(ServiceBase):
         if built != current:
             raise ServiceError(f'το βιβλίο χτίστηκε για το προφίλ «{profiles.PROFILES[built]["el"]}», ενώ ισχύει το '
                                f'«{profiles.PROFILES[current]["el"]}»: κάνε «Ενημέρωση βιβλίου» και ξαναδοκίμασε.')
-        if fmt in exports.RAG_FORMATS:
+        if fmt in exports.RAG_FORMATS and not draft:
             _rag_gate(c)
         data, ctype, ext = exports.export(b.dir, c, fmt, style, _export_options(options))
-        return data, ctype, (re.sub(r'[^\w.-]+', '_', b.settings()['title'])[:60] or b.id) + ext
+        return data, ctype, (re.sub(r'[^\w.-]+', '_', b.settings()['title'])[:60] or b.id) + ('_draft' if draft else '') + ext
 
 
 def _rag_gate(c: dict) -> None:

@@ -174,6 +174,9 @@ def test_rag_profile_end_to_end_build_and_export(tmp_path):
     if rag.unsettled(c):
         with pytest.raises(ServiceError):
             app.export('run', 'rag_zip')
+        # a TEST export the reviewer confirmed: allowed, named as a draft, and the open review stays open
+        data, ctype, name = app.export('run', 'rag_zip', draft=True)
+        assert name.endswith('_draft.rag.zip') and data[:2] == b'PK' and rag.unsettled(c)
     else:
         data, ctype, name = app.export('run', 'rag_zip')
         assert name.endswith('.rag.zip') and data[:2] == b'PK'

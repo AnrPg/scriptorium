@@ -48,12 +48,28 @@ export async function exportDialog() {
     ({ format: wizFormat, content: wizContent, move: wizMove, finish: wizFinish })[key](body, st, qs, renderStep, byType);
     clear(foot).append(...[h('button', { class: 'ghost', onclick: () => d.close() }, 'Κλείσιμο'), h('span', { class: 'spacer' }),
       st.step > 0 ? h('button', { onclick: () => { st.step--; renderStep(); } }, '← Πίσω') : null,
-      st.step < list.length - 1 ? h('button', { class: 'primary', onclick: () => { st.step++; renderStep(); } }, 'Επόμενο →')
-        : st.fmt.startsWith('rag_') && book.required ? h('button', { class: 'primary', onclick: () => { d.close(); openNextRequired(); } }, `Έλεγχος πρώτα (${book.required})`)
-        : h('a', { class: 'btn primary', href: `${B(book.id)}/export/${st.fmt}?${qs()}`, download: '' }, '↓ Λήψη')].filter(Boolean));
+      ...(st.step < list.length - 1 ? [h('button', { class: 'primary', onclick: () => { st.step++; renderStep(); } }, 'Επόμενο →')]
+        : unfinished() ? [h('button', { onclick: () => { d.close(); openNextRequired(); } }, `Έλεγχος πρώτα (${book.required || 0})`),
+            h('button', { class: 'primary', onclick: () => draftDownload(`${B(book.id)}/export/${st.fmt}?${qs()}&draft=1`) }, '↓ Δοκιμαστική λήψη…')]
+        : [h('a', { class: 'btn primary', href: `${B(book.id)}/export/${st.fmt}?${qs()}`, download: '' }, '↓ Λήψη')])].filter(Boolean));
   };
   d.showModal();
   renderStep();
+}
+// The review is not finished: open required items or critical findings. A TEST export is allowed after a
+// warning the reviewer confirms; nothing is validated away — the open items and findings stay as they are.
+const unfinished = () => (S.book.required || 0) > 0 || (S.book.critical || []).length > 0;
+function draftDownload(url) {
+  const b = S.book, crit = (b.critical || []).length;
+  modal('Δοκιμαστική εξαγωγή με ανοιχτό έλεγχο;', h('div', {},
+    h('p', {}, 'Ο έλεγχος του βιβλίου δεν έχει ολοκληρωθεί:'),
+    h('ul', {}, b.required ? h('li', {}, h('b', {}, b.required), ' τμήματα απαιτούν ακόμη έλεγχο') : null,
+      crit ? h('li', {}, h('b', {}, crit), ' κρίσιμα ευρήματα (π.χ. περιεχόμενο που μπορεί να λείπει ή να είναι λάθος)') : null),
+    h('p', {}, 'Το αρχείο θα περιέχει το κείμενο όπως είναι τώρα, με τα πιθανά λάθη του. Η εξαγωγή δεν επικυρώνει και δεν αλλάζει τίποτα: ',
+      'τα ανοιχτά τμήματα και τα ευρήματα μένουν για έλεγχο. Το όνομα του αρχείου τελειώνει σε «_draft».')),
+    [{ label: 'Άκυρο' }, { label: 'Λήψη δοκιμαστικού αρχείου', cls: 'primary', run: () => {
+      const a = h('a', { href: url, download: '' }); document.body.append(a); a.click(); a.remove();
+    } }]);
 }
 export function wizFormat(body, st, qs, renderStep) {
   body.append(h('p', { class: 'small mut' }, 'Το Markdown και το PDF είναι το τελικό κείμενο του βιβλίου, χωρίς σημάνσεις ελέγχου ή προέλευσης. Τα JSON είναι δεδομένα, με όλη την προέλευση.'),

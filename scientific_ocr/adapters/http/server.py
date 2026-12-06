@@ -266,7 +266,8 @@ class Handler(BaseHTTPRequestHandler):
 
     @route('GET', r'/api/books/([\w.-]+)/export/([\w]+)')
     def export(self, bid, fmt):
-        data, ctype, name = self.app.export(bid, fmt, self.query.get('style', 'tags'), self._export_options())
+        data, ctype, name = self.app.export(bid, fmt, self.query.get('style', 'tags'), self._export_options(),
+                                            draft=self.query.get('draft') == '1')
         self._bytes(200, data, ctype, filename=name)
 
     @route('GET', r'/api/books/([\w.-]+)/classes')
