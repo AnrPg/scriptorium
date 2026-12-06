@@ -467,7 +467,7 @@ class Handler(BaseHTTPRequestHandler):
     def wrong(self, bid, block):
         self._json(200, self.app.report_wrong(bid, block, self._body().get('note', ''), self._actor()))
 
-    @route('POST', r'/api/books/([\w.-]+)/pages/(\d+)/suggestions/(\w+)/accept')
+    @route('POST', r'/api/books/([\w.-]+)/pages/(\d+)/suggestions/([^/]+)/accept')
     def suggestion(self, bid, n, key):
         self._json(200, self.app.accept_suggestion(bid, int(n), key, self._actor()))
 
@@ -640,7 +640,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
         self._json(200, self.app.mark_glossary(bid, body.get('pages') or [], body.get('glossary') is True, self._actor()))
 
-    @route('POST', r'/api/books/([\w.-]+)/suggestions/(\w+)/dismiss')
+    @route('POST', r'/api/books/([\w.-]+)/suggestions/([^/]+)/dismiss')
     def dismiss(self, bid, key):
         self._json(200, self.app.dismiss_suggestion(bid, key, self._actor()))
 

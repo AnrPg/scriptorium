@@ -142,7 +142,7 @@ export function pagePanel(body) {
     body.append(h('details', {}, h('summary', {}, `Εξαιρέθηκαν ως στοιχεία σελίδας (${furn.length}) `, infoTip('furniture')),
       furn.map(b => h('div', { class: 'list-item excluded', 'data-seg': b.id, onmouseenter: () => hoverSeg(b.id, 'list'), onmouseleave: () => hoverSeg(null), onclick: () => selectBlock(b.id) },
         h('span', { class: 'txt grow' }, `${FURN_EL[b.excluded.as] || b.excluded.as}: ${(b.chosen && b.chosen.text) || '[εικόνα]'}`),
-        h('button', { class: 'small ghost', title: 'Δεν είναι θόρυβος: να μπει ξανά στην έξοδο', onclick: (e) => { e.stopPropagation(); act(() => api(`${B(S.book.id)}/suggestions/${b.excluded.key}/dismiss`, { body: {} }), 'Το τμήμα επανήλθε στην έξοδο'); } }, 'Επαναφορά')))));
+        h('button', { class: 'small ghost', title: 'Δεν είναι θόρυβος: να μπει ξανά στην έξοδο', onclick: (e) => { e.stopPropagation(); act(() => api(`${B(S.book.id)}/suggestions/${encodeURIComponent(b.excluded.key)}/dismiss`, { body: {} }), 'Το τμήμα επανήλθε στην έξοδο'); } }, 'Επαναφορά')))));
   }
   const hidden = [...(info.hidden || []), ...(info.replaced_by_region || [])];
   if (hidden.length) {

@@ -154,7 +154,7 @@ export async function entityReviewPanel(box) {
       cardActions([
         h('button', { class: 'small primary', onclick: () => post(`/entity-review/${p.key}/accept`, {}, 'Η κατηγορία ενημερώθηκε') }, 'Αποδοχή'),
         h('button', { class: 'small', onclick: (ev) => entityPicker(ev.currentTarget, (t) => p.mode === 'verify' ? setCategory([p.decision.key], t) : assignCategory(p.decision.members, t), p.current) }, 'Άλλη κατηγορία ▾'),
-        h('button', { class: 'small dismiss', onclick: () => post(`/suggestions/${p.key}/dismiss`, {}, 'Η πρόταση απορρίφθηκε') }, 'Απόρριψη')],
+        h('button', { class: 'small dismiss', onclick: () => post(`/suggestions/${encodeURIComponent(p.key)}/dismiss`, {}, 'Η πρόταση απορρίφθηκε') }, 'Απόρριψη')],
         viewButton(() => openPage(p.page, p.block_id), 'Άνοιγμα στη σελίδα (παράθυρο)'))));
   }
 }

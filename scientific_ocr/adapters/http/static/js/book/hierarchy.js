@@ -39,7 +39,7 @@ export async function headingReviewCard(card) {
         h('button', { class: 'small ghost', onclick: (e) => { e.preventDefault(); openPage(it.page, it.id); } }, 'Άνοιγμα'))),
       h('div', { class: 'actions' },
         h('button', { class: 'small primary', onclick: () => act(() => api(`${B(S.book.id)}/heading-review/${p.key}/accept`, { body: { members: [...sel] } }), 'Τα επίπεδα ενημερώθηκαν') }, 'Αποδοχή επιλεγμένων'),
-        h('button', { class: 'small dismiss', onclick: () => act(() => api(`${B(S.book.id)}/suggestions/${p.key}/dismiss`, { body: {} }), 'Η πρόταση απορρίφθηκε') }, 'Απόρριψη'),
+        h('button', { class: 'small dismiss', onclick: () => act(() => api(`${B(S.book.id)}/suggestions/${encodeURIComponent(p.key)}/dismiss`, { body: {} }), 'Η πρόταση απορρίφθηκε') }, 'Απόρριψη'),
         p.items.length === 1 ? setLevel(p.items[0].id) : null)));
   }
   const stats = Object.entries(r.stats || {}), styles = Object.entries(r.styles || {});
@@ -115,7 +115,7 @@ export async function extentReviewPanel(box) {
       h('div', { class: 'small' }, p.reasons.find(Boolean) || ''),
       cardActions([
         h('button', { class: 'small primary', onclick: () => act(() => api(`${B(book.id)}/extent-review/${p.key}/accept`, { body: {} }), 'Η έκταση διορθώθηκε· το μοντέλο ξανατρέχει') }, 'Αποδοχή'),
-        h('button', { class: 'small dismiss', onclick: () => act(() => api(`${B(book.id)}/suggestions/${p.key}/dismiss`, { body: {} }), 'Η πρόταση απορρίφθηκε') }, 'Απόρριψη')],
+        h('button', { class: 'small dismiss', onclick: () => act(() => api(`${B(book.id)}/suggestions/${encodeURIComponent(p.key)}/dismiss`, { body: {} }), 'Η πρόταση απορρίφθηκε') }, 'Απόρριψη')],
         viewButton(() => openPage(p.page, p.block_id), 'Άνοιγμα στη σελίδα (παράθυρο)'))));
   }
 }

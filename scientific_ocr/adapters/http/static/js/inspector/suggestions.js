@@ -136,9 +136,9 @@ export function suggestionsPanel(pg) {
   if (!rule.length) return h('div', {}, modelBox);
   return h('details', { open: true }, h('summary', { title: 'Συγχωνεύσεις και ομάδες που προτείνουν οι κανόνες. Το ποντίκι πάνω σε μια πρόταση δείχνει τα μέλη της στη σελίδα.' }, `Προτάσεις δομής (${rule.length})`), h('div', {},
     rule.map(op => suggestionCard(op, [
-      h('button', { class: 'small primary', onclick: () => act(() => api(`${B(book.id)}/pages/${pg.page}/suggestions/${op.key}/accept`, { body: {} }), 'Εφαρμόστηκε') }, 'Αποδοχή'),
+      h('button', { class: 'small primary', onclick: () => act(() => api(`${B(book.id)}/pages/${pg.page}/suggestions/${encodeURIComponent(op.key)}/accept`, { body: {} }), 'Εφαρμόστηκε') }, 'Αποδοχή'),
       h('button', { class: 'small', onclick: () => editInSelection(op.members), title: 'Φόρτωσε τα μέλη στην επιλογή για αλλαγή σειράς ή μελών πριν τη συγχώνευση' }, 'Επεξεργασία'),
-      h('button', { class: 'small dismiss', onclick: () => act(() => api(`${B(book.id)}/suggestions/${op.key}/dismiss`, { body: {} }), 'Η πρόταση απορρίφθηκε') }, 'Απόρριψη')])),
+      h('button', { class: 'small dismiss', onclick: () => act(() => api(`${B(book.id)}/suggestions/${encodeURIComponent(op.key)}/dismiss`, { body: {} }), 'Η πρόταση απορρίφθηκε') }, 'Απόρριψη')])),
     rule.length > 1 ? h('button', { class: 'small', onclick: () => act(() => api(`${B(book.id)}/suggestions/accept-all`, { body: { page: pg.page } }), 'Εφαρμόστηκαν όλες οι προτάσεις της σελίδας') }, 'Αποδοχή όλων της σελίδας') : null,
     modelBox));
 }
@@ -162,7 +162,7 @@ export function docStructureCard(card) {
   const book = S.book, ds = book.document_structure || { fixes: [], issues: [] };
   const fixes = ds.fixes.filter(f => f.kind !== 'furniture'), furniture = ds.fixes.filter(f => f.kind === 'furniture');
   const open = (page, id) => openPage(page, id);
-  const undo = (f) => act(() => api(`${B(book.id)}/suggestions/${f.key}/dismiss`, { body: {} }), 'Η διόρθωση αναιρέθηκε');
+  const undo = (f) => act(() => api(`${B(book.id)}/suggestions/${encodeURIComponent(f.key)}/dismiss`, { body: {} }), 'Η διόρθωση αναιρέθηκε');
   card.append(h('div', { class: 'row' }, h('h2', { class: 'grow', style: { margin: 0 } }, '1ο πέρασμα · αυτόματες διορθώσεις με κανόνες ', infoTip('docstructure'))),
     h('p', { class: 'small mut' }, `Διαβάζει όλες τις σελίδες μαζί μετά την επεξεργασία: ${ds.issues.length} ενδείξεις για έλεγχο · ${fixes.length} διορθώσεις δομής · ${furniture.length} στοιχεία σελίδας εξαιρέθηκαν.`));
   if (ds.issues.length) card.append(h('h3', {}, 'Για έλεγχο'), ds.issues.map(i => h('div', { class: 'cand' },
@@ -202,7 +202,7 @@ export function pageGroupsPanel(pg) {
       h('button', { class: 'small primary', title: 'Διάλεξε είδος· η ομάδα γίνεται δική σου (δεν αλλάζει πια αυτόματα)', onclick: (e) => { const t = e.currentTarget; dropdown(t, [{ title: 'Είδος ομάδας', items: Object.entries(S.meta.group_types).map(([k, v]) => ({ label: v, hint: k, value: k })) }],
         (it) => act(() => api(`${B(S.book.id)}/auto-groups/${g.key}/keep`, { body: { type: it.value } }), 'Η ομάδα έγινε δική σου')); } }, 'Επιβεβαίωση ▾'),
       h('button', { class: 'small', onclick: () => editInSelection(g.members.filter(m => ids.has(m))), title: 'Φόρτωσε τα μέλη στην επιλογή για αλλαγή μελών ή σειράς' }, 'Επεξεργασία'),
-      h('button', { class: 'small dismiss', title: 'Η αυτόματη ομάδα αφαιρείται (αναιρείται)', onclick: () => act(() => api(`${B(S.book.id)}/suggestions/${g.key}/dismiss`, { body: {} }), 'Η αυτόματη ομάδα αφαιρέθηκε') }, 'Δεν είναι ομάδα')]
+      h('button', { class: 'small dismiss', title: 'Η αυτόματη ομάδα αφαιρείται (αναιρείται)', onclick: () => act(() => api(`${B(S.book.id)}/suggestions/${encodeURIComponent(g.key)}/dismiss`, { body: {} }), 'Η αυτόματη ομάδα αφαιρέθηκε') }, 'Δεν είναι ομάδα')]
       : [h('button', { class: 'small', onclick: () => editInSelection(g.members.filter(m => ids.has(m))) }, 'Επεξεργασία'),
          h('button', { class: 'small dismiss', onclick: () => act(() => api(`${B(S.book.id)}/groups/${g.id}/remove`, { body: {} }), 'Η ομάδα διαλύθηκε') }, 'Διάλυση ομάδας')];
     const card = suggestionCard(op, actions);

@@ -115,7 +115,7 @@ export async function structureReviewPanel(box) {
           const members = boxes.length ? boxes.filter(c => c.checked).map(c => c.dataset.m) : null;
           await act(() => api(`${B(book.id)}/structure-review/${p.key}/accept`, { body: { members } }), 'Η δομή ενημερώθηκε· το μοντέλο ξανατρέχει αυτόματα'); } }, 'Αποδοχή'),
         setLevel(p.block_id),
-        h('button', { class: 'small dismiss', onclick: async () => { await act(() => api(`${B(book.id)}/suggestions/${p.key}/dismiss`, { body: {} }), 'Η πρόταση απορρίφθηκε'); } }, 'Απόρριψη')],
+        h('button', { class: 'small dismiss', onclick: async () => { await act(() => api(`${B(book.id)}/suggestions/${encodeURIComponent(p.key)}/dismiss`, { body: {} }), 'Η πρόταση απορρίφθηκε'); } }, 'Απόρριψη')],
         viewButton(() => openPage(p.page, p.block_id), 'Άνοιγμα στη σελίδα (παράθυρο)'))));
   }
 }

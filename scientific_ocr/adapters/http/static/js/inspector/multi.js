@@ -144,7 +144,7 @@ export function groupsPanel(blk) {
       h('button', { class: 'small', onclick: () => { setSelection(g.members, { pageOf: memberPage(g) }); renderWorkspace(); } }, 'Επιλογή μελών'),
       h('button', { class: 'small', title: 'Όλη η ομάδα εκτός Markdown/PDF (μένει στο βιβλίο)', onclick: () => act(() => api(`${B(S.book.id)}/output`, { body: { group: g.id, include: false } }), 'Η ομάδα βγήκε εκτός εξόδου') }, 'Εκτός εξόδου όλη η ομάδα'),
       h('button', { class: 'small ghost', onclick: () => act(() => api(`${B(S.book.id)}/output`, { body: { group: g.id, include: true } }), 'Η ομάδα ξανά στην έξοδο') }, 'Ξανά στην έξοδο'),
-      g.source === 'auto' ? h('button', { class: 'small dismiss', onclick: () => act(() => api(`${B(S.book.id)}/suggestions/${g.key}/dismiss`, { body: {} }), 'Η αυτόματη ομάδα αφαιρέθηκε') }, 'Δεν είναι ομάδα')
+      g.source === 'auto' ? h('button', { class: 'small dismiss', onclick: () => act(() => api(`${B(S.book.id)}/suggestions/${encodeURIComponent(g.key)}/dismiss`, { body: {} }), 'Η αυτόματη ομάδα αφαιρέθηκε') }, 'Δεν είναι ομάδα')
         : h('button', { class: 'small ghost', onclick: () => act(() => api(`${B(S.book.id)}/groups/${g.id}/members`, { body: { blocks: g.members.filter(m => m !== blk.id) } }), 'Αφαιρέθηκε από την ομάδα') }, 'Αφαίρεση από την ομάδα'),
       g.source === 'auto' ? null : h('button', { class: 'small ghost danger', onclick: () => act(() => api(`${B(S.book.id)}/groups/${g.id}/remove`, { body: {} }), 'Η ομάδα διαλύθηκε') }, 'Διάλυση ομάδας'))))));
 }

@@ -238,6 +238,9 @@ def test_http_security_and_routes(server):
     assert _req(server + '/api/books/run/undo', 'POST', {}, {'X-OCR-Client': '1'})[0] == 200
     assert _req(server + '/api/books/run/assets/../book.json')[0] == 404
     assert _req(server + '/api/books/nope')[0] == 400
+    for key in ('duplicate_reading%3Ap1_3', 'fill%3Ap1_2', 'abc123'):                     # keys are opaque: ':' must route
+        st, _ = _req(server + f'/api/books/run/suggestions/{key}/dismiss', 'POST', {}, {'X-OCR-Client': '1'})
+        assert st == 200, key
     st, data = _req(server + '/')
     assert st == 200 and b'<html' in data
     st, data = _req(server + '/api/books/run/settings', 'POST', {'ocr_lang': 'not a language!'}, {'X-OCR-Client': '1'})

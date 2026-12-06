@@ -169,6 +169,6 @@ export function excursusCard() {
       h('span', { class: 'grow small' }, s.explanation_el, h('span', { class: 'mut' }, ` (${s.segments} τμήματα)`)),
       h('button', { class: 'small ghost', onclick: () => openAt(s.first, s.pages[0]) }, 'Άνοιγμα'),
       h('button', { class: 'small good', onclick: () => excursusDialog({ key: s.key }, `σ. ${s.pages.join('–')}`) }, 'Είναι παρέκβαση…'),
-      h('button', { class: 'small dismiss', onclick: () => act(() => api(`${B(book.id)}/suggestions/${s.key}/dismiss`, { body: {} }), 'Η πρόταση απορρίφθηκε') }, 'Όχι')))] : null);
+      h('button', { class: 'small dismiss', onclick: () => act(() => api(`${B(book.id)}/suggestions/${encodeURIComponent(s.key)}/dismiss`, { body: {} }), 'Η πρόταση απορρίφθηκε') }, 'Όχι')))] : null);
 }
 export { selectBlock };
