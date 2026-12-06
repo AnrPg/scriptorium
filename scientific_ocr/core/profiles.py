@@ -28,7 +28,7 @@ DEFAULT = 'reading'
 PROFILES: dict[str, dict] = {
     'reading': {
         'el': 'Ανάγνωση (το βιβλίο όπως είναι)', 'en': 'Reading (the book as it is)',
-        'exclude': [], 'keep_answered': True, 'excursus_remove': [], 'auto_exclude': {},
+        'exclude': [], 'keep_answered': True, 'keep_types': ['answer'], 'excursus_remove': [], 'auto_exclude': {},
         'pictures': 'keep', 'heading_depth': 6, 'review_pictures': True, 'engine_policy': 'cross_check',
         'table_default': None,           # tables stay tables (pipeline.tables)
         'exports': ['markdown_images', 'markdown_text', 'pdf', 'json'],
@@ -40,9 +40,12 @@ PROFILES: dict[str, dict] = {
         # Frame material that duplicates or does not carry the subject (contents, index, front matter,
         # objectives) and asides about people and history leave too. Applications, experiments, case studies,
         # definitions, laws, summaries, key terms and glossaries carry the subject and stay.
-        'exclude': ['family:practice', 'solution', 'answer', 'strategy', 'hint', 'check', 'toc', 'index',
+        'exclude': ['family:practice', 'solution', 'strategy', 'hint', 'check', 'toc', 'index',
                     'front_matter', 'objectives', 'history', 'biography', 'did_you_know', 'activity'],
         'keep_answered': True,
+        # an ANSWER always stays (user, 2026-12-06): inside an excluded exercise box, in an answers collection,
+        # alone — its members are never left out by the profile, whatever entity around them is excluded
+        'keep_types': ['answer'],
         'excursus_remove': ['history', 'biography'],
         # detected (not yet verified) entities of an excluded type leave the output automatically only when their
         # BOUNDARY has independent evidence: a box (drawn frame/background) or an engine element, detected with
@@ -81,12 +84,9 @@ MARKER_PRIMARY_WAIVES = ('ENGINE_TEXT_CONFLICT', 'ENGINE_TEXT_CONFLICT_STRONG', 
                          'CAPTION_ASSOCIATION_INFERRED', 'CHEM_STRUCTURE_IMAGE_AUTHORITATIVE',
                          'REACTION_SCHEME_IMAGE_AUTHORITATIVE', 'CHEM_CANDIDATE_IMPLAUSIBLE')
 
-OVERRIDABLE = {'exclude', 'keep_answered', 'excursus_remove', 'auto_exclude', 'pictures', 'heading_depth', 'engine_policy',
+OVERRIDABLE = {'exclude', 'keep_answered', 'keep_types', 'excursus_remove', 'auto_exclude', 'pictures', 'heading_depth', 'engine_policy',
                'strip_emphasis', 'chunk', 'table_default'}
 
-
-def names() -> list[str]:
-    return list(PROFILES)
 
 # The book's RAG EXPORT settings (book.json `rag_export`): how the chunks are sized and packaged for the tool that
 # indexes them. Export-time only (nothing is rebuilt); unset keys fall back to the profile's chunk settings.
@@ -120,6 +120,9 @@ def rag_export_errors(v) -> list[str]:
     return errs
 
 
+def names() -> list[str]:
+    return list(PROFILES)
+
 
 def effective(name: str | None, overrides: dict | None = None) -> dict:
     """The profile's values with a book's overrides applied (unknown keys ignored). Always a fresh copy."""
@@ -142,7 +145,7 @@ def errors(name, overrides) -> list[str]:
         elif k == 'auto_exclude' and not (isinstance(v, dict) and all(
                 isinstance(x, list) and all(isinstance(y, str) for y in x) for x in v.values())):
             errs.append('auto_exclude must map keys to lists of strings')
-        elif k in ('exclude', 'excursus_remove') and not (
+        elif k in ('exclude', 'excursus_remove', 'keep_types') and not (
                 isinstance(v, list) and all(isinstance(x, str) for x in v)):
             errs.append(f'{k} must be a list of strings')
         elif k == 'heading_depth' and not (isinstance(v, int) and 1 <= v <= 6):

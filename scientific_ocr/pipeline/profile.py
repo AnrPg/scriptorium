@@ -12,6 +12,8 @@ review queue and the release status). Which entities qualify:
     bounded by the last of them (_items_bound);
   * anything else is only SUGGESTED: it stays in the output and is listed (no silent loss on a weak guess).
   A question with a linked answer (profile 'keep_answered') stays with its answer: the pair holds the answer.
+  Entities of a 'keep_types' type (answers) — and segments linked as an answer ('answer_for') — always stay, also
+  when an entity around them (an exercise box, a practice section) is excluded.
   Excursus whose type the profile removes (history, biography…) are excluded as reviewer-made, i.e. confirmed.
 Safety check (independent evidence): a member that body text continues INTO, or that continues body text outside
 the entity, means the boundary cuts a paragraph — that member is not excluded and is flagged
@@ -130,6 +132,11 @@ def apply(blocks: list[dict], entities: list[dict], excursus_list: list[dict], p
     exclude = set(profile.get('exclude') or ())
     auto = profile.get('auto_exclude') or {}
     excluded, suggested, keep = [], [], set()
+    always = set(profile.get('keep_types') or ())
+    for e in entities:
+        if always.intersection(selectors(e)):
+            keep.update(e['members'])
+    keep.update(b['id'] for b in blocks if (b.get('relations') or {}).get('answer_for') and always)
 
     def mark(e_like: dict, members: list[str], confirmed: bool) -> dict:
         mem = set(members)
@@ -169,6 +176,8 @@ def apply(blocks: list[dict], entities: list[dict], excursus_list: list[dict], p
     for m in keep:                                        # an answered question and its answer stay
         if m in by_id:
             by_id[m].pop('profile_omitted', None)
+    for e in excluded:
+        e['members'] = [m for m in e['members'] if m not in keep]
 
     not_relevant = loss = 0
     text_only = profile.get('pictures') == 'captions_only'

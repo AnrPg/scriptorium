@@ -394,10 +394,11 @@ def test_an_excursus_removed_by_the_profile_takes_every_verdict_of_the_exclusion
     assert app.undo_exclusion('run')['keys'] == ['xe3']                             # the loop's ↶ finds it
 
 
-def test_numbered_answers_without_a_collection_heading_leave_the_rag_output():
+def test_numbered_answers_without_a_collection_heading_are_detected_and_stay_in_the_rag_output():
     """«ΑΠΑΝΤΗΣΗ 1-1.» … at the back of the book under «ΚΕΦΑΛΑΙΟ 1» headings (no «Απαντήσεις» heading): each answer
-    is a part entity up to the next label or heading; a run of them is evidence, so RAG excludes them; a figure title
-    inside an answer does not end it, the chapter heading inside the run goes with the next answer; a lone «Υπόδειξη 2.» is only suggested; text after stays."""
+    is a part entity up to the next label or heading; a figure title inside an answer does not end it, the chapter
+    heading inside the run goes with the next answer. Answers always stay in the RAG output (user, 2026-12-06); a lone
+    «Υπόδειξη 2.» is only suggested; text after stays."""
     from scientific_ocr.pipeline import entities
     texts = [('heading', 'ΚΕΦΑΛΑΙΟ 1'), ('paragraph', '**ΑΠΑΝΤΗΣΗ 1-1.** Η ζωή δεν καθορίζεται.'),
              ('paragraph', 'συνέχεια της απάντησης.'), ('paragraph', '**ΑΠΑΝΤΗΣΗ 1-2.** Οι αλλαγές.'),
@@ -413,8 +414,20 @@ def test_numbered_answers_without_a_collection_heading_leave_the_rag_output():
         ('answer', ['p1_0', 'p1_1', 'p1_2'], 'high'), ('answer', ['p1_3', 'p1_4', 'p1_5'], 'high'),
         ('answer', ['p1_6', 'p1_7'], 'high'), ('hint', ['p1_10'], 'low')]
     s = profile.apply(blocks, res['entities'], [], RAG)
-    assert {b['id'] for b in blocks if b.get('profile_omitted')} == {f'p1_{i}' for i in range(8)}
+    assert not any(b.get('profile_omitted') for b in blocks)
     assert [x['type'] for x in s['suggested']] == ['hint']
+
+
+def test_an_answer_stays_in_the_rag_output_even_inside_an_excluded_exercise():
+    """The exercise box leaves the RAG output; its answer part — and an answer linked from a collection — stay."""
+    blocks = [_b(i, 'paragraph', t) for i, t in enumerate(
+        ['Άσκηση 1. Υπολογίστε το pH.', 'Λύση: pH = -log[H+].', 'Απάντηση: 3,2', 'Κείμενο.', '1. 4,7'])]
+    blocks[4]['relations'] = {'answer_for': 'ex2'}
+    ents = [_ent('ex1', 'exercise', ['p1_0', 'p1_1', 'p1_2']), _ent('s1', 'solution', ['p1_1'], gran='part'),
+            _ent('a1', 'answer', ['p1_2'], gran='part'), _ent('ex9', 'exercise', ['p1_4'])]
+    s = profile.apply(blocks, ents, [], RAG)
+    assert {b['id'] for b in blocks if b.get('profile_omitted')} == {'p1_0', 'p1_1'}
+    assert all('p1_2' not in e['members'] and 'p1_4' not in e['members'] for e in s['excluded'])
 
 
 def test_every_engine_heading_stays_a_heading_flattened_to_the_depth_and_keeps_its_rank_in_breadcrumbs():
