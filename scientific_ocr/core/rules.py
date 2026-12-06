@@ -1,6 +1,6 @@
 """Book rules: user-defined, previewed, undoable token corrections (data, never hard-coded per book).
 
-A rule replaces an ISOLATED token (not adjacent to letters/digits) — or, with `regex`, whatever its regular expression
+A rule replaces an ISOLATED token (a letter/digit end not adjacent to letters/digits; a symbol end anywhere) — or, with `regex`, whatever its regular expression
 matches (the replacement may use \\1, \\g<name>) — optionally only in sentences matching a context regex and only on
 a page range (`pages` [first, last]; none = the whole book), minus individually excluded occurrences ("<block_id>#<n>"). Typical use: a book prints DNA
 bases or variables in a script the OCR keeps "translating". Rules apply to machine text before checks run,
@@ -67,7 +67,14 @@ def on_page(rule: dict, page: int | None) -> bool:
 
 
 def _pattern(rule: dict) -> re.Pattern:
-    return re.compile(rule['find']) if rule.get('regex') else re.compile(r'(?<!\w)' + re.escape(rule['find']) + r'(?!\w)')
+    """A plain token must not be glued to letters/digits — checked only at an end that IS a letter/digit, so a
+    symbol (`\\`, `$`, `*`) is found wherever it occurs (`\\` in `$\\Delta`), while `G` still skips `GTP`."""
+    if rule.get('regex'):
+        return re.compile(rule['find'])
+    f = rule['find']
+    word = re.compile(r'\w')
+    return re.compile((r'(?<!\w)' if word.match(f[0]) else '') + re.escape(f)
+                      + (r'(?!\w)' if word.match(f[-1]) else ''))
 
 
 def matches(text: str, rule: dict) -> list[dict]:

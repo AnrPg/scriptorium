@@ -84,6 +84,14 @@ def test_rules_isolated_tokens_context_and_exclusions():
         rules.validate({'id': 'x', 'find': 'a', 'replace': 'b', 'context': '('})
 
 
+def test_rules_symbol_ends_match_next_to_letters():
+    """Isolation applies only at a letter/digit end: a symbol (\\, $) is found even glued to a LaTeX command."""
+    r = rules.validate({'id': 'r', 'find': '\\', 'replace': ''})
+    assert rules.apply('$\\Delta G$', [r], 'b')[0] == '$Delta G$'
+    r = rules.validate({'id': 'r', 'find': '$G', 'replace': 'G'})
+    assert rules.apply('x$G y$GTP', [r], 'b')[0] == 'xG y$GTP'                 # letter end still isolated
+
+
 # ---------------------------------------------------------------- reasons & model
 def test_flag_escalates_never_deescalates():
     b = new_block('b', 1, 'paragraph', [0, 0, 1, 1], source='marker')
