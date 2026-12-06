@@ -73,11 +73,17 @@ def apply(blocks: list[dict], merges: list[dict], doc_sha: str, crop, pages: lis
         text_ok = all(texts) or spec['image_only']
         if all(texts):
             blk['chosen'] = {'type': 'text', 'text': join_texts(texts, kind), 'provenance': f'merge:{m["id"]}'}
+            # the parts as read before their «$» repair (core.mathspans): the merged segment's machine identity
+            # (like a single segment's, pipeline.page._set_text), so a repair never makes its decisions stale
+            pre = [b['pre_latex']['text'] if (b.get('pre_latex') or {}).get('repaired') == t else t
+                   for b, t in zip(members, texts)]
+            if pre != texts:
+                blk['pre_latex'] = {'hash': content_hash({**blk['chosen'], 'text': join_texts(pre, kind)})}
         else:
             blk['display_crop'] = True
             if not spec['image_only']:
                 flag(blk, 'MERGE_PART_WITHOUT_TEXT', parts=[b['id'] for b, t in zip(members, texts) if not t])
-        blk['machine_hash'] = blk['auto_hash'] = content_hash(blk['chosen'])
+        blk['machine_hash'] = blk['auto_hash'] = (blk.get('pre_latex') or {}).get('hash') or content_hash(blk['chosen'])
         flag(blk, 'MERGED_SEGMENT', members=[b['id'] for b in members])
         if all(b['review'] in SETTLED for b in members) and text_ok:
             blk['review'] = 'approved'                      # every part was already reviewed

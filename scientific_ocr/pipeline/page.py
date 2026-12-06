@@ -16,6 +16,7 @@ import uuid
 
 from ..core import chem
 from ..core import geometry as geo
+from ..core import mathspans
 from ..core import rules as book_rules
 from ..core.model import block_id, content_hash, new_block, origin
 from ..core.reasons import flag
@@ -195,8 +196,18 @@ def _set_text(ctx: PageContext, blk: dict, text: str, provenance: str, second_te
     fixed, changes = book_rules.apply(text, ctx.rules, blk['id'], second_text, ctx.page)
     if changes:
         blk['chosen'] = {'type': 'text', 'text': fixed, 'provenance': provenance + ' + book rules'}
-        blk['rule_corrections'] = changes
         flag(blk, 'BOOK_RULE_APPLIED')
+    repaired, latex_changes, resolved = mathspans.repair(fixed)    # after the rules: their «<id>#<n>» stay put
+    if latex_changes:
+        # an approval of the text before this repair still stands (pipeline.overlay._approve): the repair is
+        # notation only, logged in rule_corrections, and must not send approved segments back to review
+        blk['pre_latex'] = {'hash': content_hash(blk['chosen']), 'text': fixed, 'repaired': repaired}
+        blk['chosen'] = {'type': 'text', 'text': repaired, 'provenance': blk['chosen']['provenance'] + ' + latex delimiters'}
+        flag(blk, 'LATEX_DELIMITERS_FIXED')
+    if not resolved:
+        flag(blk, 'LATEX_DOLLARS_UNBALANCED')
+    if changes or latex_changes:
+        blk['rule_corrections'] = changes + latex_changes
     _rule_candidates(ctx, blk, text)
 
 
@@ -205,15 +216,15 @@ def _rule_candidates(ctx: PageContext, blk: dict, machine: str) -> None:
     stays in candidate['text_raw']), so a rule shows in every reading and choosing an engine keeps it. Occurrences
     are numbered on the machine text (core.rules exclusions «<id>#<n>»): a rule the reviewer excluded somewhere in
     this segment changes only the reading those numbers refer to."""
-    if not ctx.rules:
-        return
     cands = [c for c in blk.get('candidates') or [] if (c.get('text_raw') or c.get('text') or '').strip()]
     for c in cands:
         raw = c.get('text_raw') or c['text']
         other = next(((o.get('text_raw') or o['text']) for o in cands if o is not c), '')
         rules = ctx.rules if raw == machine else \
             [r for r in ctx.rules if not any(x.startswith(blk['id'] + '#') for x in r.get('exclude') or ())]
-        fixed, changes = book_rules.apply(raw, rules, blk['id'], other, ctx.page)
+        fixed, changes = book_rules.apply(raw, rules, blk['id'], other, ctx.page) if rules else (raw, [])
+        fixed, latex_changes, _ = mathspans.repair(fixed)
+        changes += latex_changes
         if changes:
             c['text_raw'], c['text'], c['rule_corrections'] = raw, fixed, changes
 

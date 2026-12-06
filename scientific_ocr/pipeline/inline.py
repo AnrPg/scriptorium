@@ -24,6 +24,9 @@ def inline_html(text: str) -> str:
         x = _TAGS.sub(lambda m: f'<{m.group(1)}{m.group(2).lower()}{m.group(3) or ""}>' if m.group(2) else '<br>', x)
         x = re.sub(r'\*\*(?=\S)(.+?)(?<=\S)\*\*', r'<b>\1</b>', x, flags=re.S)
         x = re.sub(r'(?<![\w*])\*(?=\S)(.+?)(?<=\S)\*(?![\w*])', r'<i>\1</i>', x, flags=re.S)
+        # an escaped «\$» is a printed dollar sign (core.mathspans): written as its own element, so KaTeX
+        # auto-render (which does not honour the escape) never takes it for a formula delimiter
+        x = x.replace('\\$', '<span class="tex-dollar">$</span>')
         out.append(x.replace('\n', '<br>'))
     return ''.join(out)
 

@@ -327,3 +327,34 @@ def test_contents_entries_are_recognised_in_text_and_tables():
     assert toc_entries('<table><tr><td>ΟΜΟΙΟΤΗΤΑ .......</td><td>26</td></tr><tr><td>Η εφεύρεση ......</td><td>31</td></tr></table>') == 2
     assert toc_entries('Το pH είναι 7. Η θερμοκρασία είναι 37 βαθμοί.') == 0
     assert toc_entries('Σχήμα 2-4 Η δομή του νερού') == 0
+
+
+def test_latex_dollars_repaired_only_when_unambiguous():
+    from scientific_ocr.core.mathspans import repair
+    assert repair('Η τιμή $\\Delta G δεν είναι')[0] == 'Η τιμή $\\Delta G$ δεν είναι'      # closed after its LaTeX
+    assert repair('η G$ είναι αρνητική')[0] == 'η G είναι αρνητική'                         # stray «$» dropped
+    assert repair('$\\Delta G$ είναι $\\Delta H')[0] == '$\\Delta G$ είναι $\\Delta H$'
+    ok = 'έστω $\\Delta G^{0} = -RT \\ln K$ και $$a+b$$'
+    assert repair(ok) == (ok, [], True)                                                      # valid text untouched
+    text, changes, resolved = repair('a $x και $y και $z')                                   # no unique repair
+    assert not resolved and text == 'a $x και $y και $z' and not changes
+
+
+def test_single_word_math_spans_become_the_word():
+    from scientific_ocr.core.mathspans import repair
+    text, changes, _ = repair('όπου $RT$, $x$, $\\alpha$, $\\mathrm{ATP}$ και $x^{2}$')
+    assert text == 'όπου RT, x, α, ATP και $x^{2}$'
+    assert [c['from'] for c in changes] == ['$RT$', '$x$', '$\\alpha$', '$\\mathrm{ATP}$']
+    assert all(c['rule'] == 'latex:word' for c in changes)
+
+
+def test_latex_repair_never_makes_an_approval_stale():
+    """An approval of the text before its «$» repair still stands (the repair is notation only, logged)."""
+    from scientific_ocr.core.model import content_hash
+    from scientific_ocr.pipeline import overlay
+    before = {'type': 'text', 'text': 'μάζα $M$', 'provenance': 'marker'}
+    b = {'chosen': {**before, 'text': 'μάζα M'}, 'pre_latex': {'hash': content_hash(before)}, 'review': 'recommended'}
+    overlay._approve(b, {'approved_hash': content_hash(before)}, None)
+    assert b['review'] == 'approved'
+    with pytest.raises(overlay.Stale):
+        overlay._approve({**b, 'pre_latex': None}, {'approved_hash': content_hash(before)}, None)

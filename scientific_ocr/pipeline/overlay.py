@@ -28,7 +28,7 @@ def _provenance(d):
 
 
 def _approve(b, d, ctx):
-    if d.get('approved_hash') and d['approved_hash'] != content_hash(b['chosen']):
+    if d.get('approved_hash') and d['approved_hash'] not in (content_hash(b['chosen']), (b.get('pre_latex') or {}).get('hash')):
         raise Stale('approved content changed')
     b['review'] = 'approved'
     if b['chosen']['type'] in ('text', 'latex'):

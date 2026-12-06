@@ -145,7 +145,7 @@ export function segmentPanel(body, blk) {
   const notes = [...(needs ? [] : reasons), ...info];
   if (notes.length || blk.rule_corrections) body.append(h('details', { class: 'machine-notes' }, h('summary', { class: 'small mut' }, `Σημειώσεις μηχανής (${notes.length + (blk.rule_corrections ? 1 : 0)})`),
     notes.map(r => h('div', { class: 'small' }, '· ', R(r).el)),
-    blk.rule_corrections ? h('div', { class: 'small' }, '· Κανόνες βιβλίου: ', blk.rule_corrections.map(c => `${c.from}→${c.to}`).join(', ')) : null));
+    correctionLines(blk.rule_corrections, 'small')));
   const cands = (blk.candidates || []).filter(c => c.text || c.latex || c.smiles || c.error);
   if (cands.length || (blk.figure_text_candidates || []).length) body.append(h('details', { class: 'machine-notes', open: seg.detail === 'engines' || null,
     ontoggle: (e) => { seg.detail = e.currentTarget.open ? 'engines' : null; } },
@@ -155,8 +155,7 @@ export function segmentPanel(body, blk) {
       (c.text || c.latex) && ['marker', 'docling', 'unimernet'].includes(c.engine) && !(seg.mode === 'draft' && seg.from === c.engine) ? h('button', { class: 'ghost small', onclick: () => { seg.mode = 'draft'; seg.from = c.engine; seg.detail = 'engines'; seg.focused = false; seg.base = asDraft(currentValue(blk), latex); seg.draft = c.latex && (latex || !c.text) ? asDraft(c.latex, true) : (c.text || ''); rerender(); } }, 'Ως πρόχειρο') : null,
       (c.text || c.latex) && ['marker', 'docling', 'unimernet'].includes(c.engine) && seg.mode === 'view' ? h('button', { class: 'small', onclick: () => decide('approve_candidate', { engine: c.engine }) }, 'Χρήση αυτής') : null),
       h('pre', {}, c.text || c.latex || c.smiles || c.error), c.latex && !c.text ? mathBox(c.latex) : null,
-      c.rule_corrections ? h('div', { class: 'small mut', title: c.text_raw ? `Όπως το διάβασε η μηχανή: ${c.text_raw}` : null },
-        '· με κανόνες βιβλίου: ', [...new Set(c.rule_corrections.map(x => `${x.from}→${x.to}`))].join(', ')) : null,
+      correctionLines(c.rule_corrections, 'small mut', c.text_raw ? `Όπως το διάβασε η μηχανή: ${c.text_raw}` : null),
       seg.mode === 'draft' && seg.from === c.engine ? draftEditor(`Πρόχειρο από ${c.engine} (η ανάγνωση της μηχανής πάνω μένει ως έχει):`) : null)),
     (blk.figure_text_candidates || []).length ? h('div', { class: 'cand' }, h('b', {}, 'Κείμενο μέσα στο σχήμα (Docling)'), h('pre', { class: 'small' }, blk.figure_text_candidates.join(' | '))) : null));
   (blk.human_notes || []).forEach(nn => body.append(h('div', { class: 'note' }, `Σημείωση ${nn.actor || ''}: «${nn.note}»`)));
@@ -434,4 +433,13 @@ function startValue(blk, latex) {
   if (latex && tex) return [Array.isArray(tex.latex) ? tex.latex.join(' ') : tex.latex, true];
   if (txt) return [txt.text, false];
   return tex ? [tex.latex, true] : ['', false];
+}
+
+/** Corrections applied to machine text before review: the book's rules, and the LaTeX «$» repairs (core.mathspans,
+ *  ids «latex:…»), one line each. */
+function correctionLines(list, cls, title = null) {
+  if (!list || !list.length) return null;
+  const line = (label, xs) => xs.length ? h('div', { class: cls, title }, `· ${label}: `, [...new Set(xs.map(x => `${x.from}→${x.to}`))].join(', ')) : null;
+  const latex = list.filter(x => String(x.rule).startsWith('latex:'));
+  return [line('Κανόνες βιβλίου', list.filter(x => !latex.includes(x))), line('Διορθώσεις «$» LaTeX', latex)];
 }

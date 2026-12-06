@@ -46,7 +46,7 @@ def trace(b: dict) -> list[dict]:
     steps.append({'stage': 'chosen', 'by': content_source(b), 'detail': ch.get('provenance'),
                   'type': ch['type']})
     for r in b.get('rule_corrections', []):
-        steps.append({'stage': 'book rule', 'by': f'rule {r["rule"]}', 'detail': f'{r["from"]} → {r["to"]}'})
+        steps.append({'stage': 'latex delimiters' if str(r['rule']).startswith('latex:') else 'book rule', 'by': f'rule {r["rule"]}', 'detail': f'{r["from"]} → {r["to"]}'})
     if ch.get('withheld_latex') or ch.get('withheld_text'):
         steps.append({'stage': 'withheld', 'by': 'pipeline',
                       'detail': 'machine reading withheld (engines disagree); the source image is the content'})
