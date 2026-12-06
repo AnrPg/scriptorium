@@ -8,6 +8,8 @@
   rag_markdown     minimal Markdown for retrieval by a text-only LLM (pipeline.rag; the book's output profile)
   rag_chunks       structure-aligned chunks with heading path, pages and key terms (JSONL, pipeline.rag)
   rag_zip          both + manifest.json stating what the text does not contain (profile exclusions, pictures…)
+  rag_files        ZIP of Markdown FILES (one per chunk, or one per section) + manifest, for tools that only ingest
+                   files and chunk them on their own (the book's RAG export settings: size unit, limits, packaging)
 Reader-facing formats come from the reading model (pipeline.reading): content and light separators only, no
 ids, review marks, source pages or traces of how the document was produced.
 """
@@ -24,6 +26,7 @@ from typing import Callable
 import pymupdf
 
 from ..adapters import latex_render
+from ..adapters import tokenizer as tokenizers
 from ..adapters.storage import read_json
 from ..core import profiles
 from ..core.model import in_output, in_reader_output
@@ -141,10 +144,48 @@ def rag_context(book_dir: Path) -> dict:
     return (read_json(book_dir / 'cache' / 'rag_context.json', {}) or {}).get('context') or {}
 
 
-def rag_manifest(book_dir: Path, c: dict) -> dict:
+class ExportError(ValueError):
+    """The export cannot be made as configured (e.g. the tokenizer named in the settings cannot be read)."""
+
+
+def rag_export_settings(book_dir: Path) -> dict:
+    """The book's RAG export settings (book.json `rag_export`) over their defaults (core.profiles)."""
+    return {**profiles.RAG_EXPORT_DEFAULTS, **((read_json(book_dir / 'book.json', {}) or {}).get('rag_export') or {})}
+
+
+def rag_sizing(book_dir: Path, c: dict, settings: dict | None = None) -> dict:
+    """Chunk size settings (pipeline.rag.sizing) from the book's RAG export settings (or `settings` being tried).
+    A tokenizer named in the settings must load: a wrong path is an error, never a silent switch to the estimate."""
+    s = {**profiles.RAG_EXPORT_DEFAULTS, **settings} if settings is not None else rag_export_settings(book_dir)
+    count = label = None
+    if s['unit'] == 'tokens' and s.get('tokenizer'):
+        try:
+            count, label = tokenizers.counter(s['tokenizer'])
+        except tokenizers.TokenizerUnavailable as exc:
+            raise ExportError(f'tokenizer: {exc}')
+    return rag.sizing(rag_settings(c), s, count, label)
+
+
+def _chunking(sz: dict) -> dict:
+    out = {k: sz[k] for k in ('unit', 'target', 'max', 'min')}
+    if sz['unit'] == 'tokens':
+        out['counter'] = sz['counter']
+        if sz['counter'] == 'estimate':
+            out['note'] = ('token counts are a conservative ESTIMATE (no tokenizer given): give the embedding '
+                           "model's tokenizer.json for exact counts")
+    out['includes_heading_path'] = True
+    return out
+
+
+def rag_manifest(book_dir: Path, c: dict, sz: dict | None = None) -> dict:
+    sz = sz or rag_sizing(book_dir, c)
     return {'title': _title(book_dir, c), 'release_status': c['release_status'], 'profile': rag_settings(c)['name'],
-            'heading_depth': rag_settings(c).get('heading_depth'), 'chunking': rag_settings(c).get('chunk'),
+            'heading_depth': rag_settings(c).get('heading_depth'), 'chunking': _chunking(sz),
             'not_in_text': rag.omissions(c)}
+
+
+def rag_records(book_dir: Path, c: dict, sz: dict | None = None) -> list[dict]:
+    return rag.chunks(c, rag_settings(c), _title(book_dir, c), rag_context(book_dir), sz or rag_sizing(book_dir, c))
 
 
 def _rag_md(book_dir: Path, c: dict, style=None, options=None) -> bytes:
@@ -152,7 +193,25 @@ def _rag_md(book_dir: Path, c: dict, style=None, options=None) -> bytes:
 
 
 def _rag_chunks(book_dir: Path, c: dict, style=None, options=None) -> bytes:
-    return rag.jsonl(rag.chunks(c, rag_settings(c), _title(book_dir, c), rag_context(book_dir))).encode()
+    return rag.jsonl(rag_records(book_dir, c)).encode()
+
+
+def _rag_files(book_dir: Path, c: dict, style=None, options=None) -> bytes:
+    """Markdown files for tools that ingest files (rag.files): one per chunk or per section, as the book's RAG
+    export settings say, + manifest.json (each file's ids, heading path and pages; the chunking used)."""
+    s = rag_export_settings(book_dir)
+    sz = rag_sizing(book_dir, c)
+    fs = rag.files(rag_records(book_dir, c, sz), s['files'], int(s['section_level']), bool(s['front_matter']))
+    name = _filename(_title(book_dir, c))
+    man = {**rag_manifest(book_dir, c, sz), 'packaging': {'files': s['files'], 'section_level': s['section_level'],
+                                                         'front_matter': s['front_matter']},
+           'files': [{k: f[k] for k in ('name', 'ids', 'breadcrumb', 'pages')} for f in fs]}
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        for f in fs:
+            z.writestr(f'{name}/{f["name"]}', f['text'])
+        z.writestr('manifest.json', json.dumps(man, ensure_ascii=False, indent=2))
+    return buf.getvalue()
 
 
 def _rag_zip(book_dir: Path, c: dict, style=None, options=None) -> bytes:
@@ -161,8 +220,9 @@ def _rag_zip(book_dir: Path, c: dict, style=None, options=None) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr(f'{name}.rag.md', _rag_md(book_dir, c))
-        z.writestr(f'{name}.chunks.jsonl', _rag_chunks(book_dir, c))
-        z.writestr('manifest.json', json.dumps(rag_manifest(book_dir, c), ensure_ascii=False, indent=2))
+        sz = rag_sizing(book_dir, c)
+        z.writestr(f'{name}.chunks.jsonl', rag.jsonl(rag_records(book_dir, c, sz)))
+        z.writestr('manifest.json', json.dumps(rag_manifest(book_dir, c, sz), ensure_ascii=False, indent=2))
     return buf.getvalue()
 
 
@@ -178,8 +238,9 @@ EXPORTERS: dict[str, tuple[Callable[..., bytes], str, str]] = {
     'rag_markdown': (_rag_md, 'text/markdown; charset=utf-8', '.rag.md'),
     'rag_chunks': (_rag_chunks, 'application/x-ndjson; charset=utf-8', '.chunks.jsonl'),
     'rag_zip': (_rag_zip, 'application/zip', '.rag.zip'),
+    'rag_files': (_rag_files, 'application/zip', '.rag-files.zip'),
 }
-RAG_FORMATS = {'rag_markdown', 'rag_chunks', 'rag_zip'}
+RAG_FORMATS = {'rag_markdown', 'rag_chunks', 'rag_zip', 'rag_files'}
 STYLED = {'markdown_images', 'markdown_text'}
 CONTENT_OPTIONS = {'markdown_images', 'markdown_text', 'pdf'}     # reader-facing: entity filters + figure placement
 

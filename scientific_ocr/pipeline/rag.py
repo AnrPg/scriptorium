@@ -29,6 +29,7 @@ from ..core.text import MATH_SPAN, MAX_TERM_WORDS, emphasis_terms, strip_emphasi
 from . import glossary, reading, tables
 
 _BR = re.compile(r'<br\s*/?>', re.I)
+_TABLE = re.compile(r'<table\b.*?</table>', re.I | re.S)
 _SUP = re.compile(r'<sup>(.*?)</sup>', re.I | re.S)
 _SUB = re.compile(r'<sub>(.*?)</sub>', re.I | re.S)
 _EMPH_FORMULA = re.compile(r'\*{1,2}((?<!\\)\$[^$\n]+?(?<!\\)\$)\*{1,2}')
@@ -46,6 +47,8 @@ def clean(text: str, strip: bool = True) -> tuple[str, list[str]]:
     <sup>/<sub> become LaTeX scripts; NFC; soft hyphens and hyphenated line breaks repaired."""
     terms: list[str] = []
     out = []
+    # an HTML table INSIDE a text (an engine read a table into a paragraph): a Markdown table, never raw HTML
+    text = _TABLE.sub(lambda m: '\n' + table_text(m.group(0)) + '\n', text or '')
     text = _EMPH_FORMULA.sub(r'\1', text or '') if strip else text     # «2*$^{n}$*»: a formula in italics
     for i, part in enumerate(MATH_SPAN.split(unicodedata.normalize('NFC', text or ''))):
         if i % 2:
@@ -177,6 +180,50 @@ def words(s: str) -> int:
     return len(re.findall(r'\w+', s))
 
 
+_words = words
+
+
+# ---------------------------------------------------------------- chunk size: words or tokens
+# The tool that embeds the chunks limits them in TOKENS of its own model, and tokenizers differ enormously on Greek
+# (measured on Alberts: an English-centric BPE spends ~6 tokens per Greek word, a multilingual one far fewer).
+# Exact counts need that model's tokenizer (application.exports loads a tokenizer.json, offline); without it a
+# CONSERVATIVE estimate is used and stated as such.
+EST_CHARS_PER_TOKEN = {'greek': 1.2, 'latin': 3.5}     # pessimistic for an English-centric tokenizer: never too big
+_GREEK = re.compile(r'[\u0370-\u03ff\u1f00-\u1fff]')
+_LATIN = re.compile(r'[A-Za-z\u00c0-\u024f]')
+
+
+def estimate_tokens(text: str, chars_per_token: dict | None = None) -> int:
+    """Upper-bound-ish token count without a tokenizer: letters by script at their chars/token, every other
+    non-space character (digits, punctuation, LaTeX) one token."""
+    cpt = {**EST_CHARS_PER_TOKEN, **(chars_per_token or {})}
+    g, l = len(_GREEK.findall(text)), len(_LATIN.findall(text))
+    other = len(re.sub(r'\s', '', text)) - g - l
+    return int(-(-g // cpt['greek']) + -(-l // cpt['latin'])) + max(other, 0)
+
+
+def sizing(profile: dict, override: dict | None = None, count=None, tokenizer_label: str | None = None) -> dict:
+    """The chunk size settings: the profile's (words) unless the book's RAG export settings say otherwise
+    (unit 'words'|'tokens', target/max/min in that unit). `count`: a token counter (exact) for unit 'tokens'."""
+    cfg = profile.get('chunk') or {}
+    s = {'unit': 'words', 'target': int(cfg.get('target_words', 220)), 'max': int(cfg.get('max_words', 380)),
+         'min': int(cfg.get('min_words', 40))}
+    o = override or {}
+    if o.get('unit') in ('words', 'tokens'):
+        s['unit'] = o['unit']
+        for k in ('target', 'max', 'min'):
+            if isinstance(o.get(k), int) and o[k] > 0:
+                s[k] = o[k]
+    if s['unit'] == 'tokens':
+        s['counter'] = tokenizer_label if count else 'estimate'
+        s['size'] = count or (lambda t: estimate_tokens(t, o.get('chars_per_token')))
+    else:
+        s['size'] = words
+    s['min'] = min(s['min'], s['target'])
+    s['max'] = max(s['max'], s['target'])
+    return s
+
+
 # ---------------------------------------------------------------- tables
 def table_text(html_or_text: str) -> str:
     """An engine table (HTML) as Markdown, EVERY cell kept. Spanned cells are spread over the cells they cover
@@ -246,6 +293,12 @@ def _caption_above(n: dict) -> bool:
     caps = [b for b in blocks[1:] if b.get('geometry')]
     return bool(caps) and all(c['page'] == el['page'] and c['geometry']['bbox'][3] <= el['geometry']['bbox'][1] + 2
                               for c in caps)
+
+
+def _is_table(n: dict, text: str) -> bool:
+    """A table by its kind OR by what the engine read: a region of any kind read as an HTML table (e.g. a «picture»
+    that is a table) is written as a table — never as raw HTML in the text."""
+    return n.get('kind') == 'table' or '<table' in (text or '').lower()
 
 
 def units(c: dict, profile: dict, pages: set | None = None) -> list[dict]:
@@ -358,7 +411,7 @@ def units(c: dict, profile: dict, pages: set | None = None) -> list[dict]:
                     body_units.append({'t': 'list', 'text': tables.markdown(lst), 'list': lst, 'pages': pages(n), 'ids': ids(n),
                                        'terms': [x for x in flat if len(x.split()) <= MAX_TERM_WORDS], 'labels': labels})
             elif body and body.get('text'):
-                kind = 'table' if n.get('kind') == 'table' else 'text'
+                kind = 'table' if _is_table(n, body['text']) else 'text'
                 txt = table_text(body['text']) if kind == 'table' else clean(body['text'], strip)[0]
                 if txt:
                     body_units.append({'t': kind, 'text': txt, 'pages': pages(n), 'ids': ids(n), 'terms': [], 'labels': labels})
@@ -415,7 +468,7 @@ def expected(c: dict, profile: dict) -> list[tuple[str, int, str]]:
                 for x in tables.texts(lst) if lst else []:
                     add(n, x)
             elif body and body.get('text'):
-                for x in (cells(body['text']) if n.get('kind') == 'table' else [clean(body['text'], strip)[0]]):
+                for x in (cells(body['text']) if _is_table(n, body['text']) else [clean(body['text'], strip)[0]]):
                     add(n, x)
             caps = n.get('captions') or []
             cap_blocks = [b for b in n.get('blocks') or [] if b.get('kind') == 'caption'] or n.get('blocks') or []
@@ -476,12 +529,45 @@ def markdown(c: dict, profile: dict, pages: set | None = None, with_ids: bool = 
     return '\n\n'.join(t for t, _ in out) + '\n'
 
 
-def _split_long(text: str, max_words: int, lines: bool = False) -> list[str]:
-    """A unit longer than max_words, split at sentence ends (never inside a sentence) — or, for tables, lists and
-    captions (lines=True), at line ends; a pipe table repeats its header row in every part."""
+_CLAUSE_END = re.compile(r'(?<=[,;:·])\s+|\s+(?=[–—]\s)')
+
+
+def _by_words(text: str, limit: int, size) -> list[str]:
+    """Last resort for one clause over the limit: consecutive words (never inside a word or a formula)."""
+    out, cur = [], ''
+    for w in re.split(r'(\$[^$]*\$|\s+)', text):
+        if not w or w.isspace():
+            cur += w or ''
+            continue
+        if cur.strip() and size(cur + w) > limit:
+            out.append(cur.strip())
+            cur = ''
+        cur += w
+    return out + ([cur.strip()] if cur.strip() else [])
+
+
+def _split_long(text: str, max_words: int, lines: bool = False, size=words) -> list[str]:
+    """A unit longer than max_words (in `size` units), split at sentence ends (never inside a sentence) — or, for
+    tables, lists and captions (lines=True), at line ends; a pipe table repeats its header row in every part. A
+    single sentence longer than the limit stays whole (it is never cut)."""
+    words = size                                         # noqa: F811 (the measure of this split)
     if words(text) <= max_words:
         return [text]
-    seps = text.split('\n') if lines else _SENTENCE_END.split(text)
+    if lines:                                            # a single line over the limit (a long caption, a list item):
+        out = []                                         # its sentences; a table row is never cut
+        for ln in text.split('\n'):
+            out += [ln] if words(ln) <= max_words or ln.lstrip().startswith('|') else _split_long(ln, max_words, size=size)
+        text_lines = out
+    if not lines:                                        # a sentence over the limit: at clause marks, then words —
+        seps = []                                        # the indexing tool would otherwise cut it anywhere
+        for sent in _SENTENCE_END.split(text):
+            if words(sent) <= max_words:
+                seps.append(sent)
+                continue
+            for cl in _CLAUSE_END.split(sent):
+                seps += [cl] if words(cl) <= max_words else _by_words(cl, max_words, words)
+    else:
+        seps = text_lines
     head = seps[:2] if lines and len(seps) > 2 and seps[0].startswith('|') and seps[1].startswith('|-') else []
     parts, cur = [], '\n'.join(head)
     glue = '\n' if lines else ' '
@@ -494,11 +580,15 @@ def _split_long(text: str, max_words: int, lines: bool = False) -> list[str]:
     return parts + ([cur] if cur else [])
 
 
-def chunks(c: dict, profile: dict, title: str = '', context: dict | None = None) -> list[dict]:
+def chunks(c: dict, profile: dict, title: str = '', context: dict | None = None, size: dict | None = None) -> list[dict]:
     """Structure-aligned chunks with their heading path. context: optional {chunk id: situating sentence} made
-    by a local model (application.rag_context); stored apart from the book's text, never mixed into it."""
-    cfg = profile.get('chunk') or {}
-    target, max_w, min_w = int(cfg.get('target_words', 220)), int(cfg.get('max_words', 380)), int(cfg.get('min_words', 40))
+    by a local model (application.rag_context); stored apart from the book's text, never mixed into it.
+    `size` (sizing()): the unit and limits; the heading path that prefixes a chunk counts inside its maximum, so a
+    tool that limits chunks to that size never has to cut one again."""
+    sz = size or sizing(profile)
+    measure = sz['size']
+    target, max_w, min_w = sz['target'], sz['max'], sz['min']
+    words = measure                                      # noqa: F811 (every size below is in this unit)
     depth = int(profile.get('heading_depth') or 6)
     path: list[tuple[int, str]] = []
     sub: list[tuple[int, str]] = []
@@ -508,12 +598,23 @@ def chunks(c: dict, profile: dict, title: str = '', context: dict | None = None)
     def crumbs() -> list[str]:
         return [t for _, t in path] + [t for _, t in sub]
 
+    def whole(crumb_list, body: str) -> int:
+        """The size of a chunk as written (heading path + text): what the embedding tool measures."""
+        crumb = ' › '.join(crumb_list)
+        return words((crumb + '\n\n' if crumb else '') + body)
+
+    def room(crumb_list) -> int:
+        """Text that fits in one chunk under this heading path (never below a useful minimum)."""
+        slack = 4 if sz['unit'] == 'tokens' else 0          # tokens of joined texts are not exactly additive (BPE)
+        return max(max_w - whole(crumb_list, '') - slack, min(max_w, 50))
+
     def close():
         nonlocal cur
         if cur and cur['parts']:
-            if out and words(' '.join(cur['parts'])) < min_w and out[-1]['_path'] == cur['path'] and not cur.get('term') \
+            body = '\n\n'.join(cur['parts'])
+            if out and words(body) < min_w and out[-1]['_path'] == cur['path'] and not cur.get('term') \
                     and not out[-1].get('term') \
-                    and words(out[-1]['_body']) + words(' '.join(cur['parts'])) <= max_w:
+                    and whole(out[-1]['breadcrumb'], out[-1]['_body'] + '\n\n' + body) <= max_w:
                 prev = out[-1]                              # a tiny tail goes back into the previous chunk
                 prev['_body'] += '\n\n' + '\n\n'.join(cur['parts'])
                 for k in ('pages', 'types', 'figure_refs', 'key_terms'):
@@ -544,17 +645,19 @@ def chunks(c: dict, profile: dict, title: str = '', context: dict | None = None)
             continue
         if u['t'] == 'definition':                         # a glossary entry: ONE chunk of its own, never cut
             close()                                         # (a longer one in sentence parts, each with its term)
-            for piece in _split_long(u['definition'], max(max_w - words(u['term']) - 2, 50)):
+            for piece in _split_long(u['definition'], max(room(crumbs()) - words(u['term']) - 2, 50), size=words):
                 start()
                 cur.update(term=u['term'], glossary=u.get('glossary') or '', parts=[definition_text(u['term'], piece)],
                            pages=list(u['pages']), types=['definition'], key_terms=[u['term']])
                 close()
             continue
-        pieces = _split_long(u['text'], max_w, lines=u['t'] != 'text' or '\n- ' in u['text'] or u['text'].startswith('- '))
+        pieces = _split_long(u['text'], room(crumbs()), lines=u['t'] != 'text' or '\n- ' in u['text'] or u['text'].startswith('- '),
+                             size=words)
         for piece in pieces:
             if cur is None:
                 start()
-            elif cur['parts'] and words(' '.join(cur['parts'])) + words(piece) > target:
+            elif cur['parts'] and (words('\n\n'.join(cur['parts'] + [piece])) > target
+                                   or whole(cur['crumbs'], '\n\n'.join(cur['parts'] + [piece])) > max_w):
                 close()
                 start()
             cur['parts'].append(piece)
@@ -573,11 +676,69 @@ def chunks(c: dict, profile: dict, title: str = '', context: dict | None = None)
         seen[key] = seen.get(key, 0) + 1
         cid = hashlib.sha1(f'{key}|{seen[key]}'.encode()).hexdigest()[:16]
         text = (crumb + '\n\n' if crumb else '') + body
-        rec = {'id': cid, 'n': i, 'book': title, 'text': text, **ch, 'words': words(body)}
+        rec = {'id': cid, 'n': i, 'book': title, 'text': text, **ch, 'words': _words(body)}
+        if sz['unit'] == 'tokens':
+            rec['tokens'] = measure(text)                 # the whole chunk as written (heading path included)
         if context and context.get(cid):
             rec['context'] = context[cid]
         result.append(rec)
     return result
+
+
+def _file_slug(text: str) -> str:
+    return re.sub(r'[^\w]+', '-', unicodedata.normalize('NFC', text or '')).strip('-')[:60] or 'text'
+
+
+def _body(rec: dict) -> str:
+    crumb = ' › '.join(rec.get('breadcrumb') or [])
+    return rec['text'][len(crumb) + 2:] if crumb and rec['text'].startswith(crumb + '\n\n') else rec['text']
+
+
+def _front(meta: dict) -> str:
+    """YAML front matter (JSON values are valid YAML): for tools that read metadata from it."""
+    return '---\n' + ''.join(f'{k}: {json.dumps(v, ensure_ascii=False)}\n' for k, v in meta.items()) + '---\n\n'
+
+
+def files(records: list[dict], granularity: str = 'chunk', level: int = 1, front_matter: bool = False) -> list[dict]:
+    """The chunks as FILES, for tools that only ingest files and chunk them on their own:
+      'chunk'    one file per chunk (its heading path on top): with chunks under the tool's size limit, the tool
+                 never cuts one;
+      'section'  one file per section at heading depth `level` (1 = chapter): its text with the headings below it
+                 as Markdown headings ('#'), for tools that split by headings or at blank lines.
+    -> [{'name', 'text', 'ids', 'breadcrumb', 'pages'}] in reading order."""
+    out = []
+    if granularity == 'chunk':
+        for r in records:
+            crumb = r.get('breadcrumb') or []
+            meta = {'id': r['id'], 'breadcrumb': crumb, 'pages': r.get('pages') or []}
+            out.append({'name': f"{r['n'] + 1:04d}-{_file_slug(crumb[-1] if crumb else r.get('book') or '')}.md",
+                        'text': (_front(meta) if front_matter else '') + r['text'] + '\n', 'ids': [r['id']],
+                        'breadcrumb': crumb, 'pages': r.get('pages') or []})
+        return out
+    groups: list[tuple[tuple, list[dict]]] = []
+    for r in records:
+        key = tuple((r.get('breadcrumb') or [])[:level])
+        if groups and groups[-1][0] == key:
+            groups[-1][1].append(r)
+        else:
+            groups.append((key, [r]))
+    for i, (key, rs) in enumerate(groups):
+        lines, shown = [], []
+        for r in rs:
+            crumb = r.get('breadcrumb') or []
+            common = 0
+            while common < min(len(shown), len(crumb)) and shown[common] == crumb[common]:
+                common += 1
+            for d in range(common, len(crumb)):              # the headings that open here (Markdown depth ≤ 6)
+                lines.append('#' * min(d + 1, 6) + ' ' + crumb[d])
+            shown = list(crumb)
+            lines.append(_body(r))
+        pages = sorted({p for r in rs for p in r.get('pages') or []})
+        meta = {'ids': [r['id'] for r in rs], 'breadcrumb': list(key), 'pages': pages}
+        out.append({'name': f'{i + 1:04d}-{_file_slug(key[-1] if key else "text")}.md',
+                    'text': (_front(meta) if front_matter else '') + '\n\n'.join(lines) + '\n',
+                    'ids': meta['ids'], 'breadcrumb': list(key), 'pages': pages})
+    return out
 
 
 def jsonl(records: list[dict]) -> str:

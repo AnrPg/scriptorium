@@ -132,7 +132,7 @@ class Book:
         return s
 
     def update_settings(self, **changes) -> dict:
-        allowed = {'title', 'ocr_lang', 'calibrate_with', 'auto_diligent', 'page_updates_paused'}
+        allowed = {'title', 'ocr_lang', 'calibrate_with', 'auto_diligent', 'page_updates_paused', 'rag_export'}
         bad = set(changes) - allowed
         if bad:
             raise ValueError(f'unknown settings {sorted(bad)}')
@@ -141,6 +141,8 @@ class Book:
         if 'calibrate_with' in changes and not (isinstance(changes['calibrate_with'], list)
                                                 and all(isinstance(x, str) and ID_RE.match(x) for x in changes['calibrate_with'])):
             raise ValueError('calibrate_with: a list of book ids')
+        if 'rag_export' in changes and (errs := profiles.rag_export_errors(changes['rag_export'])):
+            raise ValueError('; '.join(errs))
         for k in ('auto_diligent', 'page_updates_paused'):
             if k in changes and not isinstance(changes[k], bool):
                 raise ValueError(f'{k}: true or false')

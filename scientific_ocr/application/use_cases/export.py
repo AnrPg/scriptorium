@@ -32,8 +32,39 @@ class ExportService(ServiceBase):
                                f'«{profiles.PROFILES[current]["el"]}»: κάνε «Ενημέρωση βιβλίου» και ξαναδοκίμασε.')
         if fmt in exports.RAG_FORMATS and not draft:
             _rag_gate(c)
-        data, ctype, ext = exports.export(b.dir, c, fmt, style, _export_options(options))
+        try:
+            data, ctype, ext = exports.export(b.dir, c, fmt, style, _export_options(options))
+        except exports.ExportError as exc:
+            raise ServiceError(str(exc))
         return data, ctype, (re.sub(r'[^\w.-]+', '_', b.settings()['title'])[:60] or b.id) + ('_draft' if draft else '') + ext
+
+
+    def rag_chunking(self, book_id: str, settings: dict | None = None) -> dict:
+        """What the RAG export settings (saved, or `settings` being tried) give for this book, before exporting:
+        chunk count and sizes in the chosen unit (heading path included), how many exceed the maximum (a single
+        sentence longer than it is never cut), the files the packaging makes, and the first one."""
+        b = self._book(book_id)
+        c = b.canonical()
+        if not c:
+            raise ServiceError('nothing processed yet')
+        if settings is not None:
+            errs = profiles.rag_export_errors(settings)
+            if errs:
+                raise ServiceError('; '.join(errs))
+        s = {**profiles.RAG_EXPORT_DEFAULTS, **settings} if settings is not None else exports.rag_export_settings(b.dir)
+        try:
+            sz = exports.rag_sizing(b.dir, c, s)
+        except exports.ExportError as exc:
+            raise ServiceError(str(exc))
+        recs = exports.rag_records(b.dir, c, sz)
+        sizes = [sz['size'](r['text']) for r in recs]
+        fs = rag.files(recs, s['files'], int(s['section_level']), bool(s['front_matter']))
+        fsz = [sz['size'](f['text']) for f in fs]
+        return {'settings': s, 'chunking': exports._chunking(sz), 'chunks': len(recs),
+                'size': {'max': max(sizes, default=0), 'median': sorted(sizes)[len(sizes) // 2] if sizes else 0,
+                         'over_max': sum(x > sz['max'] for x in sizes)},
+                'files': {'count': len(fs), 'max': max(fsz, default=0), 'first_name': fs[0]['name'] if fs else None,
+                          'first': fs[0]['text'][:3000] if fs else ''}}
 
 
 def _rag_gate(c: dict) -> None:

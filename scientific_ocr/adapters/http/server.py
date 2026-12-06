@@ -239,6 +239,11 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, self.app.insert_pages_from_disk(bid, body.get('paths') or [], body.get('after'),
                                                         body.get('order') or 'manual', body.get('base')))
 
+    @route('POST', r'/api/books/([\w.-]+)/rag/chunking')
+    def rag_chunking(self, bid):
+        body = self._body()
+        self._json(200, self.app.rag_chunking(bid, body.get('settings')))
+
     @route('POST', r'/api/books/merge')
     def books_merge(self):
         body = self._body()

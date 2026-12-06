@@ -68,7 +68,7 @@ PROFILES: dict[str, dict] = {
             r'\((?:from|adapted from|από|τροποποιημένο από)\s[^()]*\d{4}[^()]*\)\s*\.?$'],
         'chunk': {'target_words': 220, 'max_words': 380, 'min_words': 40},
         'unsettled': 'review_first',     # export refuses while text the reviewer must check remains
-        'exports': ['rag_markdown', 'rag_chunks', 'rag_zip', 'json'],
+        'exports': ['rag_markdown', 'rag_chunks', 'rag_zip', 'rag_files', 'json'],
     },
 }
 
@@ -87,6 +87,38 @@ OVERRIDABLE = {'exclude', 'keep_answered', 'excursus_remove', 'auto_exclude', 'p
 
 def names() -> list[str]:
     return list(PROFILES)
+
+# The book's RAG EXPORT settings (book.json `rag_export`): how the chunks are sized and packaged for the tool that
+# indexes them. Export-time only (nothing is rebuilt); unset keys fall back to the profile's chunk settings.
+RAG_EXPORT_DEFAULTS = {'unit': 'words', 'target': None, 'max': None, 'min': None, 'tokenizer': '',
+                       'files': 'chunk', 'section_level': 1, 'front_matter': False}
+
+
+def rag_export_errors(v) -> list[str]:
+    if not isinstance(v, dict):
+        return ['rag_export must be an object']
+    errs = [f'rag_export: unknown key {k}' for k in v if k not in RAG_EXPORT_DEFAULTS and k != 'chars_per_token']
+    if v.get('unit', 'words') not in ('words', 'tokens'):
+        errs.append('rag_export.unit: words or tokens')
+    for k in ('target', 'max', 'min'):
+        if v.get(k) is not None and not (isinstance(v[k], int) and not isinstance(v[k], bool) and 1 <= v[k] <= 100000):
+            errs.append(f'rag_export.{k}: a positive whole number')
+    if isinstance(v.get('target'), int) and isinstance(v.get('max'), int) and v['max'] < v['target']:
+        errs.append('rag_export: max must be at least target')
+    if not isinstance(v.get('tokenizer', ''), str):
+        errs.append('rag_export.tokenizer: a path to a tokenizer.json (or empty)')
+    if v.get('files', 'chunk') not in ('chunk', 'section'):
+        errs.append('rag_export.files: chunk or section')
+    if not (isinstance(v.get('section_level', 1), int) and 1 <= v.get('section_level', 1) <= 6):
+        errs.append('rag_export.section_level: 1..6')
+    cpt = v.get('chars_per_token')
+    if cpt is not None and not (isinstance(cpt, dict) and set(cpt) <= {'greek', 'latin'}
+                                and all(isinstance(x, (int, float)) and 0.3 <= x <= 10 for x in cpt.values())):
+        errs.append('rag_export.chars_per_token: {"greek": n, "latin": n} (0.3..10)')
+    if not isinstance(v.get('front_matter', False), bool):
+        errs.append('rag_export.front_matter: true or false')
+    return errs
+
 
 
 def effective(name: str | None, overrides: dict | None = None) -> dict:

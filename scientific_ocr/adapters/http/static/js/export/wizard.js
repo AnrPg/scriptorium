@@ -1,3 +1,4 @@
+import { ragSettingsCard } from './ragsettings.js';
 import { insertPagesDialog } from '../library/compose.js';
 import { carefulPages, renderBook } from '../book/book.js';
 import { ENT, entName, famName, famOf } from '../book/entities.js';
@@ -176,14 +177,14 @@ async function ragFinish(body, st) {
     h('div', {}, h('b', {}, 'Μορφή: '), EXPORT_EL[st.fmt][0]),
     h('div', {}, h('b', {}, 'Εκτός (προφίλ): '), `${p.excluded_segments} τμήματα — ${(s.exclude || []).map(x => entName(x)).join(', ')}`),
     h('div', {}, h('b', {}, 'Εικόνες: '), 'όχι· οι λεζάντες μπαίνουν ως παράγραφοι μετά την πρώτη αναφορά στην εικόνα'),
-    h('div', {}, h('b', {}, 'Κομμάτια: '), `ανά ενότητα, ~${(s.chunk || {}).target_words} λέξεις (έως ${(s.chunk || {}).max_words}), με τη διαδρομή τίτλων στην αρχή`),
     p.pending ? h('div', { class: 'note' }, `${p.pending} αυτόματες εξαιρέσεις δεν έχουν επιβεβαιωθεί (καρτέλα «Έλεγχος»)· το manifest το αναφέρει.`) : null,
     book.required ? h('div', { class: 'note' }, `${book.required} τμήματα πρέπει να ελεγχθούν πριν την εξαγωγή RAG (π.χ. περιεχόμενο που υπάρχει μόνο ως εικόνα).`) : null),
     S.meta.note_model ? h('div', { class: 'row small', style: { marginTop: '8px' } }, h('span', { class: 'grow mut' },
       'Προαιρετικά: μία πρόταση πλαισίου ανά κομμάτι από το τοπικό μοντέλο (πεδίο «context», χωριστά από το κείμενο του βιβλίου). Αργό· η διαδρομή τίτλων υπάρχει ήδη σε κάθε κομμάτι.'),
       h('button', { class: 'small', onclick: () => act(() => api(`${B(book.id)}/profile/context`, { body: {} }), 'Ξεκίνησε· η επόμενη εξαγωγή θα τις περιέχει') }, 'Προτάσεις πλαισίου')) : null,
-    h('h3', {}, 'Προεπισκόπηση (αρχή του κειμένου)'), pre].filter(Boolean));
-  api(`${B(book.id)}/preview?style=rag`).then(t => { pre.textContent = t; }).catch(e => { pre.textContent = e.message; });
+    st.fmt !== 'rag_markdown' ? await ragSettingsCard(st.fmt, pre).catch(e => h('div', { class: 'note' }, e.message)) : null,
+    h('h3', {}, st.fmt === 'rag_files' ? 'Προεπισκόπηση (το πρώτο αρχείο)' : 'Προεπισκόπηση (αρχή του κειμένου)'), pre].filter(Boolean));
+  if (st.fmt !== 'rag_files') api(`${B(book.id)}/preview?style=rag`).then(t => { pre.textContent = t; }).catch(e => { pre.textContent = e.message; });
 }
 export function processDialog(pages) {
   const b = S.book;
