@@ -12,3 +12,6 @@ export async function api(path, opts = {}) {
   return data;
 }
 export const B = id => '/api/books/' + encodeURIComponent(id);
+/** A page's image. The browser caches it (an hour), so its address names the book's SOURCE as well as the page
+ *  number: inserting pages or merging books renumbers them, and the new source gives every page a new address. */
+export const pageImage = (book, n, w) => `${B(book.id)}/pages/${n}/image?w=${w}&v=${String(book.source?.sha256 || '').slice(0, 12)}`;

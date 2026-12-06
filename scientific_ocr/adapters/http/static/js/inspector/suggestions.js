@@ -1,5 +1,5 @@
 import { openPage } from '../ui/page_overlay.js';
-import { B, api } from '../core/api.js';
+import { B, api, pageImage } from '../core/api.js';
 import { $, clear, h } from '../core/dom.js';
 import { S, go, kindLabel } from '../core/state.js';
 import { DOCFIX_EL, infoTip } from '../core/strings.js';
@@ -38,7 +38,7 @@ export function regionThumb(bb, maxW = 120, maxH = 64) {
   const d = S.page.dims || [600, 800], w = Math.max(1, bb[2] - bb[0]), hh = Math.max(1, bb[3] - bb[1]);
   const sc = Math.min(maxW / w, maxH / hh);
   return h('span', { class: 'rthumb', style: { width: Math.round(w * sc) + 'px', height: Math.round(hh * sc) + 'px',
-    backgroundImage: `url(${B(S.book.id)}/pages/${S.page.page}/image?w=1400)`, backgroundSize: `${Math.round(d[0] * sc)}px auto`,
+    backgroundImage: `url(${pageImage(S.book, S.page.page, 1400)})`, backgroundSize: `${Math.round(d[0] * sc)}px auto`,
     backgroundPosition: `${-Math.round(bb[0] * sc)}px ${-Math.round(bb[1] * sc)}px` } });
 }
 export const unionBox = (bbs) => [Math.min(...bbs.map(b => b[0])), Math.min(...bbs.map(b => b[1])), Math.max(...bbs.map(b => b[2])), Math.max(...bbs.map(b => b[3]))];

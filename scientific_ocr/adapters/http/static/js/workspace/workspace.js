@@ -1,4 +1,4 @@
-import { B, api } from '../core/api.js';
+import { B, api, pageImage } from '../core/api.js';
 import { refresh } from '../core/chrome.js';
 import { loopLevel, loopProgress, setLoopLevel, stepReview } from '../inspector/reviewloop.js';
 import { loopCountLater } from '../ui/loopcount.js';
@@ -233,7 +233,7 @@ export function buildWorkspace() {
   const dims = pg.dims || [600, 800];
   const baseW = Math.min(wrap.clientWidth || 900, 1000);
   const canvas = h('div', { class: 'canvas' + (S.drawing ? ' drawing' : '') + (S.showBoxes ? '' : ' hideboxes'), style: { width: `calc(${Math.round(S.zoom * 100)}% - 0px)`, maxWidth: Math.round(1000 * S.zoom) + 'px', aspectRatio: `${dims[0]} / ${dims[1]}` } });
-  canvas.append(h('img', { src: `${B(b.id)}/pages/${n}/image?w=1400`, alt: `Σελίδα ${n}` }));
+  canvas.append(h('img', { src: pageImage(b, n, 1400), alt: `Σελίδα ${n}` }));
   wrap.append(canvas);
   const pct = (bb) => pctStyle(bb, dims);
   const selBlk = pg.blocks.find(b => b.id === S.sel);
