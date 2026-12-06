@@ -231,7 +231,7 @@ def post_render(c: dict, md: str, out: Path, images: bool = True) -> list[dict]:
 def rag_export(c: dict, profile: dict, md: str) -> list[dict]:
     """Audit of the RAG output (pipeline.rag), for a book built with the RAG profile: every piece of text it must
     carry (rag.expected: titles, paragraphs, table cells, list items, formulas, captions — shaped as the RAG shapes
-    them) is in its Markdown. The RAG arranges the content itself (titles lead their paragraph, picture captions
+    them) is in its Markdown. The RAG arranges the content itself (deeper titles flattened to its depth, picture captions
     at the end of their section), and an arrangement may lose a piece: reported like any lost content."""
     from . import rag
     flat = _Finder(_norm(md))

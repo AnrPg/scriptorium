@@ -3,8 +3,8 @@ TEXT-ONLY LLM agent, under the book's output profile (core.profiles; the profile
 canonical model: pipeline.profile).
 
 Two outputs from one list of UNITS (heading | text | equation | table | caption):
-  markdown(c, profile)  minimal Markdown: '#' headings down to the profile's depth (deeper titles lead their first
-                        paragraph), paragraphs, '- ' lists, Markdown tables, $…$/$$…$$ formulas, captions as
+  markdown(c, profile)  minimal Markdown: '#' headings down to the profile's depth — EVERY title the engines read
+                        stays a heading, a deeper one is flattened to the profile's depth (H4-H6 -> H3) — paragraphs, '- ' lists, Markdown tables, $…$/$$…$$ formulas, captions as
                         «Εικόνα 1-4: …» paragraphs. No HTML, no images, no emphasis, no ids, no page numbers.
   chunks(c, profile)    structure-aligned chunks (a heading always opens a new chunk; long sections split at
                         paragraph, then sentence, boundaries; tiny tails merge back), each prefixed by its real
@@ -36,7 +36,7 @@ _LINE_HYPHEN = re.compile(r'(\w)[-‐]\n(\w)')
 _HEADING_MARKS = re.compile(r'^#+\s*')
 _SENTENCE_END = re.compile(r'(?<=[.;!?·…])\s+(?=[«"(\[]?[A-ZΑ-ΩΆΈΉΊΌΎΏ0-9])')
 # headings that label a box or element (pipeline.sections: «Ερώτηση 1-2», a box's sub-heading) are not sections:
-# they lead their paragraph and never open a chunk or enter the heading path
+# they stay headings in the output but never close a section (picture captions) or rank in the heading path
 BOX_LABEL_SOURCES = reading.BOX_LABEL_SOURCES
 
 
@@ -257,7 +257,6 @@ def units(c: dict, profile: dict, pages: set | None = None) -> list[dict]:
     nodes = reading.nodes(c, pages)
     out: list[dict] = []
     held: dict[str, list[dict]] = {}       # picture id -> its caption units, waiting for the end of the section
-    lead: list[str] = []                   # titles deeper than the profile's depth: they lead the next paragraph
     gl = {'in': False, 'label': ((c.get('glossary') or {}).get('label') or '')}   # inside the glossary (pipeline.glossary)
 
     def ids(n) -> list[str]:                      # the segments a unit comes from (views select/show them)
@@ -274,28 +273,11 @@ def units(c: dict, profile: dict, pages: set | None = None) -> list[dict]:
             out.extend(held.pop(fid, []))
 
     def put(u: dict) -> None:
-        """Emit a unit; pending titles (lead) go in front of it, whatever it is: a paragraph takes them inline
-        ('Title. Text'), a table / list / equation / caption on their own line above it. A title is never dropped."""
-        if lead:
-            head = ' — '.join(lead)
-            lead.clear()
-            if u['t'] == 'text':
-                u['text'] = head + ('' if head.endswith(('.', ':', ';', '?', '!')) else '.') + ' ' + u['text']
-            else:
-                u['lead'] = head
-                u['text'] = head + '\n' + u['text']
         out.append(u)
-
-    def flush_lead() -> None:
-        """Titles that nothing followed (the section or the document ends): a text unit of their own."""
-        if lead:
-            out.append({'t': 'text', 'text': ' — '.join(lead), 'pages': [], 'ids': [], 'terms': [], 'labels': []})
-            lead.clear()
 
     def glossary_title(n) -> None:
         """Entering the glossary: its title (the running head's; the book prints no heading) opens its section."""
         if not gl['in']:
-            flush_lead()
             flush_held(all_=True)
             gl['name'] = gl['label'] or ('Γλωσσάριο' if glossary.labels(n.get('text') or '')[0] == 'Όρος' else 'Glossary')
             out.append({'t': 'heading', 'level': 1, 'text': gl['name'], 'pages': pages(n), 'ids': [], 'terms': [], 'labels': [], 'generated': True})
@@ -337,15 +319,17 @@ def units(c: dict, profile: dict, pages: set | None = None) -> list[dict]:
             title = clean(_HEADING_MARKS.sub('', n['text']), True)[0]
             if not title:
                 continue
+            # every title the engines read stays a heading (the user's rule): one deeper than the profile's depth
+            # is SHOWN at that depth (H4-H6 -> H3) but kept as a 'subheading' (its real level orders the chunks'
+            # breadcrumb under the section it belongs to); a box's label never ends the section
             src = ((n.get('blocks') or [{}])[0]).get('heading_level_source')
-            if n.get('level', 1) <= depth and src not in BOX_LABEL_SOURCES:
-                flush_lead()                              # a deeper title nothing followed: kept, as text
+            if src not in BOX_LABEL_SOURCES:
                 flush_held(all_=True)                     # the section ends: its picture captions, then the title
+            if n.get('level', 1) <= depth and src not in BOX_LABEL_SOURCES:
                 out.append({'t': 'heading', 'level': n.get('level', 1), 'text': title, 'pages': pages(n), 'ids': ids(n), 'terms': [], 'labels': []})
             else:
-                lead.append(title)
-                out.append({'t': 'subheading', 'level': n.get('level', depth + 1), 'text': title, 'pages': pages(n), 'ids': ids(n),
-                            'terms': [], 'labels': []})
+                out.append({'t': 'subheading', 'level': n.get('level', depth + 1), 'shown': depth, 'text': title,
+                            'pages': pages(n), 'ids': ids(n), 'terms': [], 'labels': []})
         elif t == 'para':
             text, terms = (table_text(n['text']), []) if '<table' in n['text'].lower() else clean(n['text'], strip)
             if not text:
@@ -388,14 +372,13 @@ def units(c: dict, profile: dict, pages: set | None = None) -> list[dict]:
             for u in first + body_units + ([unit] if unit and not first else []):
                 put(u)
         # 'image' (an untranscribed crop the reviewer kept as an image), box_start/box_end: nothing for a text reader
-    flush_lead()
     flush_held(all_=True)
     return out
 
 
 def expected(c: dict, profile: dict) -> list[tuple[str, int, str]]:
     """What the RAG output must contain, piece by piece: (segment id, page, text as the RAG shapes it). The same
-    reading model and cleaning as units(), WITHOUT its arrangement (leads, held captions, chunking) — the audit
+    reading model and cleaning as units(), WITHOUT its arrangement (held captions, chunking) — the audit
     (pipeline.audit.rag_export) checks the arrangement against this: nothing the reader keeps may get lost."""
     strip = profile.get('strip_emphasis', True)
     credits = [re.compile(p, re.I) for p in profile.get('caption_credits') or ()]
@@ -444,7 +427,7 @@ def expected(c: dict, profile: dict) -> list[tuple[str, int, str]]:
 # ---------------------------------------------------------------- outputs
 def html(c: dict, profile: dict, pages: set | None = None) -> str:
     """The RAG output as the reviewer sees it in «Αποτέλεσμα»: the SAME units as the export (titles to the
-    profile's depth, deeper ones leading their paragraph, picture captions at the end of their section, tables as
+    profile's depth, deeper ones shown at that depth, picture captions at the end of their section, tables as
     rows), each element carrying the segment it comes from (data-seg: click selects, loops show it)."""
     from html import escape
 
@@ -455,15 +438,10 @@ def html(c: dict, profile: dict, pages: set | None = None) -> str:
         a = (f' class="pv-seg" data-seg="{escape(seg)}" data-segs="{escape(" ".join(u["ids"]))}"'
              f' data-page="{(u.get("pages") or [""])[0]}"') if seg else ''
         t, text = u['t'], u['text']
-        if u.get('lead'):                                # titles in front of a table / list / equation / caption
-            out.append(f'<div{a}><p class="pv-text pv-lead"><b>{inline_html(u["lead"])}</b></p></div>')
-            text = text[len(u['lead']) + 1:]
         lines = text.split('\n')
-        if t == 'heading':
-            lv = max(1, min(6, u.get('level') or 1))
+        if t in ('heading', 'subheading'):
+            lv = max(1, min(6, u.get('shown') or u.get('level') or 1))
             out.append(f'<h{lv}{a}>{inline_html(text)}</h{lv}>')
-        elif t == 'subheading':
-            continue                                     # it leads its paragraph
         elif t == 'equation':
             out.append(f'<div{a}><div class="pv-math">{escape(text)}</div></div>')
         elif t == 'table' and text.startswith('|'):
@@ -489,10 +467,8 @@ def markdown(c: dict, profile: dict, pages: set | None = None, with_ids: bool = 
     depth = int(profile.get('heading_depth') or 6)
     out = []
     for u in units(c, profile, pages):
-        if u['t'] == 'heading':
+        if u['t'] in ('heading', 'subheading'):        # every title is a heading, flattened to the depth
             out.append(('#' * max(1, min(u['level'], depth)) + ' ' + u['text'], u))
-        elif u['t'] == 'subheading':
-            continue                                     # already leads its paragraph
         else:
             out.append((u['text'], u))
     if with_ids:
@@ -563,6 +539,8 @@ def chunks(c: dict, profile: dict, title: str = '', context: dict | None = None)
             sub = [x for x in sub if x[0] < u['level']] + [(u['level'], u['text'])]
             if cur and cur['parts'] and words(' '.join(cur['parts'])) >= min_w:
                 close()                                     # a deep title is a good place to cut
+            elif cur and cur['parts']:
+                cur['parts'].append(u['text'])              # too short to cut: the title stays in the chunk's text
             continue
         if u['t'] == 'definition':                         # a glossary entry: ONE chunk of its own, never cut
             close()                                         # (a longer one in sentence parts, each with its term)

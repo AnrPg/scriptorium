@@ -24,7 +24,7 @@ BOX_NAMES = {'el': 'πλαίσιο', 'en': 'box'}
 
 def _heading(n) -> str:
     level = max(1, n['level'])
-    return ('#' * level + ' ' + n['text']) if level <= 6 else f'**{n["text"]}**'
+    return '#' * min(level, 6) + ' ' + n['text']          # a title deeper than H6 stays a heading (H6)
 
 
 def _caption_text(n) -> str:

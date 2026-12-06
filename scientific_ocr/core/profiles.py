@@ -57,7 +57,7 @@ PROFILES: dict[str, dict] = {
         # unless TEXT may be lost (Docling read clearly more words) — equations and tables are always asked
         'engine_policy': 'marker_primary',
         'review_pictures': False,        # fidelity of a picture that never reaches the output is not asked about
-        'heading_depth': 3,              # deeper headings become the lead of their paragraph (and stay in breadcrumbs)
+        'heading_depth': 3,              # deeper headings stay headings, shown at this depth (and keep their rank in breadcrumbs)
         # every table is read as a list WITH LEVELS: one item per row, named by its 1st column, the other columns its
         # keys (pipeline.tables) — a pipe table reads poorly for an LLM. The reviewer's choice per table wins, and
         # a grid of terms stays a flat list of terms (user, 2026-11-27)

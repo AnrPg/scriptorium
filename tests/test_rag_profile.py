@@ -136,8 +136,8 @@ def test_markdown_flattens_deep_headings_drops_pictures_and_places_captions_afte
     p2['relations']['refers_to'] = ['p1_3']
     lonely = _b(7, 'figure', None)
     md = rag.markdown(_canon([h1, h2 := h4, fig, cap, p1, p2, lonely]), RAG)
-    assert md.split('\n\n') == ['# Κύτταρα', 'Μικροσκόπια. Πρώτη παράγραφος.', 'Όπως δείχνει η Εικόνα 1-4.',
-                                'ΕΙΚΟΝΑ 1-4: Ένα κύτταρο.\n'] and h2
+    assert md.split('\n\n') == ['# Κύτταρα', '### Μικροσκόπια', 'Πρώτη παράγραφος.', 'Όπως δείχνει η Εικόνα 1-4.',
+                                'ΕΙΚΟΝΑ 1-4: Ένα κύτταρο.\n'] and h2     # H4 stays a heading, shown as H3
 
 
 def test_chunks_carry_breadcrumbs_pages_terms_and_respect_sizes():
@@ -268,13 +268,13 @@ def test_a_picture_caption_goes_to_the_end_of_its_section_right_before_the_next_
     p1 = _b(4, 'paragraph', 'Όπως δείχνει η Εικόνα 1-4, το κύτταρο.')
     p1['relations']['refers_to'] = ['p1_2']
     p2 = _b(5, 'paragraph', 'Η ενότητα συνεχίζει.')
-    deep = _b(6, 'heading', 'Λεπτομέρεια', heading_level=5)          # leads its paragraph: not the section end
+    deep = _b(6, 'heading', 'Λεπτομέρεια', heading_level=5)          # a heading (shown as H3): the section ends
     p3 = _b(7, 'paragraph', 'Κι άλλο κείμενο.')
     h2 = _b(8, 'heading', 'Ενότητα Β', heading_level=2)
     md = rag.markdown(_canon([h1, fig, cap, p1, p2, deep, p3, h2]), RAG).split('\n\n')
-    assert md[:4] == ['## Ενότητα Α', 'Όπως δείχνει η Εικόνα 1-4, το κύτταρο.', 'Η ενότητα συνεχίζει.',
-                      'Λεπτομέρεια. Κι άλλο κείμενο.']
-    assert md[4] == 'ΕΙΚΟΝΑ 1-4: Ένα κύτταρο.' and md[5].strip() == '## Ενότητα Β'
+    assert md[:6] == ['## Ενότητα Α', 'Όπως δείχνει η Εικόνα 1-4, το κύτταρο.', 'Η ενότητα συνεχίζει.',
+                      'ΕΙΚΟΝΑ 1-4: Ένα κύτταρο.', '### Λεπτομέρεια', 'Κι άλλο κείμενο.']
+    assert md[6].strip() == '## Ενότητα Β'
 
 
 def test_an_exclusion_verdict_is_undone_on_its_own_even_after_other_actions(tmp_path):
@@ -333,7 +333,7 @@ def test_a_deep_title_before_a_table_or_at_the_end_is_kept_and_the_audit_checks_
         b['flow'] = 'main'
     c = _c([deep, tbl, last])
     md = rag.markdown(c, RAG)
-    assert 'Πίνακας ενζύμων\n| Ένζυμο | Ρόλος |' in md and 'Τελευταίος υπότιτλος' in md
+    assert '### Πίνακας ενζύμων\n\n| Ένζυμο | Ρόλος |' in md and '### Τελευταίος υπότιτλος' in md
     assert audit.rag_export(c, RAG, md) == []
     lost = audit.rag_export(c, RAG, md.replace('Τελευταίος υπότιτλος', ''))
     assert [f['block_ids'] for f in lost] == [['p1_3']] and lost[0]['type'] == 'INTEGRITY_CONTENT_NOT_EXPORTED'
@@ -415,3 +415,15 @@ def test_numbered_answers_without_a_collection_heading_leave_the_rag_output():
     s = profile.apply(blocks, res['entities'], [], RAG)
     assert {b['id'] for b in blocks if b.get('profile_omitted')} == {f'p1_{i}' for i in range(8)}
     assert [x['type'] for x in s['suggested']] == ['hint']
+
+
+def test_every_engine_heading_stays_a_heading_flattened_to_the_depth_and_keeps_its_rank_in_breadcrumbs():
+    """The user's rule: the RAG has 3 heading levels, but a title the engines read at H4-H6 is still a heading —
+    shown as H3 — never folded into its paragraph; chunks keep its real rank under its section."""
+    blocks = [_b(1, 'heading', 'Κεφάλαιο', heading_level=1), _b(2, 'heading', 'Ενότητα', heading_level=3),
+              _b(3, 'heading', 'Υποενότητα', heading_level=6), _b(4, 'paragraph', 'Κείμενο της υποενότητας.')]
+    md = rag.markdown(_canon(blocks), RAG).split('\n\n')
+    assert md == ['# Κεφάλαιο', '### Ενότητα', '### Υποενότητα', 'Κείμενο της υποενότητας.\n']
+    assert '<h3' in rag.html(_canon(blocks), RAG).split('Υποενότητα')[0].rsplit('\n', 1)[-1]
+    ch = rag.chunks(_canon(blocks), RAG)
+    assert ch[0]['breadcrumb'] == ['Κεφάλαιο', 'Ενότητα', 'Υποενότητα']
