@@ -82,7 +82,8 @@ def _reading_order(pg) -> list[dict]:
         m = re.findall(r'(\d+)', ref)
         return int(m[-1]) if m else 0
     comps = [x for x in pg.get('components', []) if x['marker'] and x['docling']]
-    rank = {r: i for i, r in enumerate(sorted({x['marker'][0] for x in comps}, key=order))}
+    # ties broken by the ref itself: a set's iteration order changes from run to run (string hashing)
+    rank = {r: i for i, r in enumerate(sorted({x['marker'][0] for x in comps}, key=lambda r: (order(r), r)))}
     pairs = sorted((rank[x['marker'][0]], order(x['docling'][0])) for x in comps)
     inv = sum(1 for i in range(len(pairs)) for j in range(i + 1, len(pairs)) if pairs[i][1] > pairs[j][1])
     tot = len(pairs) * (len(pairs) - 1) / 2 or 1
