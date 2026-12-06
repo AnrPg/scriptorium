@@ -19,10 +19,11 @@ import hashlib
 import re
 
 from ..core import geometry as geo
+from ..core.model import ref
 
 
 def key(kind: str, members: list[str]) -> str:
-    return hashlib.sha1(f'{kind}|{",".join(sorted(members))}'.encode()).hexdigest()[:10]
+    return hashlib.sha1(f'{kind}|{",".join(sorted(ref(m) for m in members))}'.encode()).hexdigest()[:10]
 
 
 def suggest(blocks: list[dict], toc: list[dict], pages: list[dict], dismissed: set) -> list[dict]:

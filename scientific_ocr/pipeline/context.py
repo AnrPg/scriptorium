@@ -11,6 +11,7 @@ import numpy as np
 
 from .. import config
 from ..core import geometry as geo
+from ..core.model import origin
 from ..core.text import plain_text
 from . import engine_json
 from .align import align
@@ -57,8 +58,10 @@ class PageContext:
                     ctx.raw_files[eng] = rec['raw_json']
                 except (OSError, json.JSONDecodeError) as exc:
                     ctx.engines[eng].update(status='RAW_UNPARSEABLE', error=str(exc))
-        for eng, fn in (('marker', lambda r: engine_json.marker_blocks(r, page)),
-                        ('docling', lambda r: engine_json.docling_blocks(r, page, ctx.height))):
+        # a page moved by application.compose keeps its engine output: the page's number in the PDF read then
+        rp = {eng: (ex_index.get(eng, {}).get(str(page)) or {}).get('raw_page') for eng in ('marker', 'docling')}
+        for eng, fn in (('marker', lambda r: engine_json.marker_blocks(r, page, rp['marker'])),
+                        ('docling', lambda r: engine_json.docling_blocks(r, page, ctx.height, rp['docling']))):
             if eng in raw:
                 try:
                     setattr(ctx, eng, fn(raw[eng]))
@@ -86,7 +89,7 @@ class PageContext:
         (source, page, box, pad, render zoom) are unchanged — a re-projection after a reviewer click re-renders
         nothing that did not change."""
         dest = self.out / 'assets' / f'p{self.page:04d}' / f'{bid}.png'
-        key = json.dumps([self.doc_sha, self.page, [round(v, 2) for v in bbox], round(pad * self.unit, 3),
+        key = json.dumps([*origin(self.doc_sha, self.page), [round(v, 2) for v in bbox], round(pad * self.unit, 3),
                           config.RENDER_ZOOM, 'crop-v1'])
         meta = dest.with_suffix('.json')
         try:

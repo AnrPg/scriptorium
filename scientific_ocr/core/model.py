@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 
 KINDS = ('heading', 'paragraph', 'caption', 'table', 'figure', 'chart', 'math', 'chemical_reaction',
          'nuclear_reaction', 'molecular_structure', 'reaction_scheme', 'lewis_structure', 'excerpt', 'unknown')
@@ -33,9 +37,68 @@ def chosen_text(b: dict) -> str:
     return (b.get('text_norm') or b['chosen'].get('text') or '').strip()
 
 
+# ---------------------------------------------------------------- page identity
+# A page's POSITION in the book (the 'page' of every block, the 'p<page>_' prefix of its ids) and its IDENTITY (the
+# source page it was first read from) are the same thing — until pages are inserted into a book or two books are
+# merged (application.compose): a page then moves, and keeps its identity. source.json `page_origin` records it for
+# every moved page: {"<position>": [source sha256, page in that source]}. Everything that must survive a move is
+# derived from the identity: the hash part of block ids (so an id changes only its 'p<page>_' prefix, by a known
+# translation) and every hashed key that names segments (core.model.ref: dismissed suggestions, confirmed
+# entities…). A book never composed has no page_origin: identity = position, exactly as before.
+_IDENTITY: ContextVar['PageIdentity | None'] = ContextVar('page_identity', default=None)
+ID_TOKEN = re.compile(r'\bp(\d+)_([0-9a-f]{8})\b')       # a segment id inside any string
+
+
+@dataclass(frozen=True)
+class PageIdentity:
+    sha: str                                    # the book's source PDF
+    origins: dict = field(default_factory=dict)  # "<position>" -> [sha, page] for moved pages
+
+    @classmethod
+    def of(cls, source_meta: dict | None) -> 'PageIdentity':
+        s = source_meta or {}
+        return cls(s.get('sha256') or '', dict(s.get('page_origin') or {}))
+
+    def origin(self, page: int) -> tuple[str, int]:
+        o = self.origins.get(str(page))
+        return (o[0], int(o[1])) if o else (self.sha, int(page))
+
+
+@contextmanager
+def identity_scope(identity: PageIdentity):
+    """The book being built in this context (application.projection and the model passes set it)."""
+    token = _IDENTITY.set(identity)
+    try:
+        yield identity
+    finally:
+        _IDENTITY.reset(token)
+
+
+def origin(doc_sha: str, page: int) -> tuple[str, int]:
+    """(source, page) a page was first read from: cache keys and ids of page content use it, never the position."""
+    ident = _IDENTITY.get()
+    return ident.origin(page) if ident and ident.sha == doc_sha else (doc_sha, int(page))
+
+
 def block_id(doc_sha: str, page: int, key: str) -> str:
-    """Stable id: same source, page and engine/region key -> same id across rebuilds."""
-    return f'p{page}_' + hashlib.sha1(f'{doc_sha}|{page}|{key}'.encode()).hexdigest()[:8]
+    """Stable id: same source page and engine/region key -> same id across rebuilds; 'p<position>_' prefix."""
+    osha, opage = origin(doc_sha, page)
+    return f'p{page}_' + hashlib.sha1(f'{osha}|{opage}|{key}'.encode()).hexdigest()[:8]
+
+
+def ref(text):
+    """The position-independent form of the segment ids in `text` (their ids before any page moved): hashed keys
+    that name segments are computed from it, so a dismissal or confirmation survives a page insertion/merge."""
+    ident = _IDENTITY.get()
+    if not ident or not ident.origins or not isinstance(text, str):
+        return text
+    return ID_TOKEN.sub(lambda m: f'p{ident.origin(int(m[1]))[1]}_{m[2]}', text)
+
+
+def ref_page(page):
+    """The position-independent page number (see ref)."""
+    ident = _IDENTITY.get()
+    return ident.origin(int(page))[1] if ident and ident.origins and isinstance(page, int) else page
 
 
 def content_hash(chosen: dict) -> str:

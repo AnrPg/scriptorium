@@ -13,14 +13,14 @@ from pathlib import Path
 
 import jsonschema
 
-from ..core.model import KINDS, RELEASE, REVIEW_STATES, chosen_text, in_output, in_reader_output
+from ..core.model import KINDS, RELEASE, REVIEW_STATES, chosen_text, in_output, in_reader_output, ref, ref_page
 from ..core.reasons import REASONS
 from ..core.text import match_norm, strip_markup
 from . import tables
 
 
 def finding(ftype, severity, page, block_ids, reason, action, evidence=None) -> dict:
-    fid = hashlib.sha1(f'{ftype}|{page}|{",".join(block_ids)}|{reason}'.encode()).hexdigest()[:10]
+    fid = hashlib.sha1(f'{ftype}|{ref_page(page)}|{",".join(map(ref, block_ids))}|{reason}'.encode()).hexdigest()[:10]
     return {'id': f'F{fid}', 'type': ftype, 'severity': severity, 'page': page, 'block_ids': block_ids,
             'reason': reason, 'recommended_action': action, 'evidence': evidence or {}}
 

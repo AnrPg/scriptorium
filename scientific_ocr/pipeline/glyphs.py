@@ -32,6 +32,7 @@ import unicodedata
 import uuid
 from collections import Counter
 
+from ..core.model import origin
 from ..core.reasons import flag
 
 _PI_FONT = re.compile(r'Pi(?=[A-Z0-9_-]|$)')
@@ -74,7 +75,7 @@ def page_layer(ctx) -> list[dict]:
     if fn is None:
         return []
     f = ctx.out / 'cache' / 'glyphs' / f'p{ctx.page:04d}.json'
-    k = [ctx.doc_sha, ctx.page, CACHE_VERSION]
+    k = [*origin(ctx.doc_sha, ctx.page), CACHE_VERSION]
     try:
         hit = json.loads(f.read_text())
         if hit.get('key') == k:
@@ -141,7 +142,7 @@ def _vote(ctx, g: dict, k: str) -> None:
     f = d / f'p{ctx.page:04d}.json'
     if f.exists() or (d.exists() and len(list(d.glob('*.json'))) >= VOTES):
         return
-    png = ctx.out / 'cache' / 'glyphs' / 'img' / f'{_h(k, ctx.page, g["bbox"])}.png'
+    png = ctx.out / 'cache' / 'glyphs' / 'img' / f'{_h(k, origin(ctx.doc_sha, ctx.page)[1], g["bbox"])}.png'
     greek = latin = read = shape = None
     try:
         ctx.imaging.crop(ctx.pdf, ctx.page, g['bbox'], png, pad=0.0, zoom=8.0)

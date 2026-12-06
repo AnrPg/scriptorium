@@ -23,7 +23,7 @@ import re
 import unicodedata
 from collections import Counter, defaultdict
 
-from ..core.model import in_reader_output
+from ..core.model import in_reader_output, ref
 from ..core.text import MATH_SPAN, TO_GREEK, TO_LATIN, letter_scripts, strip_marks
 
 WORD = re.compile(r"[^\W\d_]+", re.U)
@@ -159,7 +159,7 @@ def _strong(word: str, cand: str, why: set[str]) -> bool:
 
 
 def _proposal_key(block_id: str, start: int, word: str) -> str:
-    return 'sp:' + hashlib.sha1(f'{block_id}|{start}|{word}'.encode()).hexdigest()[:12]
+    return 'sp:' + hashlib.sha1(f'{ref(block_id)}|{start}|{word}'.encode()).hexdigest()[:12]
 
 
 def check(blocks: list[dict], lexicon=None, dismissed: frozenset | set = frozenset()) -> dict:

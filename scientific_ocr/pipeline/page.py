@@ -17,7 +17,7 @@ import uuid
 from ..core import chem
 from ..core import geometry as geo
 from ..core import rules as book_rules
-from ..core.model import block_id, content_hash, new_block
+from ..core.model import block_id, content_hash, new_block, origin
 from ..core.reasons import flag
 from ..core.symbols import strip_math_delimiters
 from ..core.text import plain_text, similarity
@@ -96,7 +96,7 @@ def _table_ink(ctx: PageContext, seq) -> None:
     page_img = None
     for b in todo:
         bbox = [round(v, 1) for v in b['geometry']['bbox']]
-        key = hashlib.sha1(json.dumps([ctx.doc_sha, ctx.page, bbox, TABLE_INK_SCALE, tables.INK_VERSION]).encode()).hexdigest()[:20]
+        key = hashlib.sha1(json.dumps([*origin(ctx.doc_sha, ctx.page), bbox, TABLE_INK_SCALE, tables.INK_VERSION]).encode()).hexdigest()[:20]
         f = cache / f'table_{key}.json'
         try:
             b['ink_lines'] = json.loads(f.read_text())
@@ -154,7 +154,7 @@ def _coverage(ctx: PageContext):
     from . import coverage
     boxes = [[round(v, 1) for v in b['bbox']] for b in ctx.marker + ctx.docling]
     ocr_on = ctx.quick_ocr is not None
-    key = hashlib.sha1(json.dumps([ctx.doc_sha, ctx.page, boxes, round(ctx.unit, 4), coverage.CELL_UNITS,
+    key = hashlib.sha1(json.dumps([*origin(ctx.doc_sha, ctx.page), boxes, round(ctx.unit, 4), coverage.CELL_UNITS,
                                    coverage.MIN_AREA_UNITS, coverage.BOX_PAD_UNITS, 'ink-v2',
                                    ['ocr-v1', ctx.ocr_lang] if ocr_on else None]).encode()).hexdigest()[:20]
     f = ctx.out / 'cache' / 'coverage' / f'{key}.json'

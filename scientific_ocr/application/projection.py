@@ -30,6 +30,7 @@ from ..adapters.storage import (
     read_json_strict,
 )
 from ..core import joblog, lineage, profiles, scopes
+from ..core import model as core_model
 from . import build_history
 from ..core.decisions import event_pages, page_of
 from ..core.reasons import flag
@@ -81,14 +82,20 @@ def build(out: Path, log: Log = print, allow_inference: bool = True,
     (build_history.variant_dir) — the shown outputs are not touched. None: the profile in force, shown.
     Serialised per book (storage.book_lock): concurrent builds from the UI and the CLI wait for each other; a
     profile version has its own lock and never holds the shown book's."""
-    if profile is not None:
-        with book_lock(out, f'variant-{profile}'):
-            return _build(out, log, allow_inference, runner, progress, profile)
-    with book_lock(out):
-        code = _build(out, log, allow_inference, runner, progress)
-        if code in (0, 5):
-            _catch_up_previews(out, log, runner)
-        return code
+    with core_model.identity_scope(book_identity(out)):
+        if profile is not None:
+            with book_lock(out, f'variant-{profile}'):
+                return _build(out, log, allow_inference, runner, progress, profile)
+        with book_lock(out):
+            code = _build(out, log, allow_inference, runner, progress)
+            if code in (0, 5):
+                _catch_up_previews(out, log, runner)
+            return code
+
+
+def book_identity(out: Path) -> 'core_model.PageIdentity':
+    """Which source page each page of the book is (core.model: page identity; pages moved by application.compose)."""
+    return core_model.PageIdentity.of(read_json(out / 'source' / 'source.json'))
 
 
 def _catch_up_previews(out: Path, log: Log, runner: SpecializedRunner) -> None:
@@ -728,7 +735,7 @@ def build_page(out: Path, page: int, log: Log = print, runner: SpecializedRunner
     """Rebuild ONE page as a preview (see above). 0 ok; 2 nothing to do (no full build yet / page not processed);
     other codes as build(). Own lock (not the book's): a page preview never waits for a running full build, whose
     end (_catch_up_previews) takes the same lock and redoes what changed meanwhile."""
-    with book_lock(out, 'preview'):
+    with core_model.identity_scope(book_identity(out)), book_lock(out, 'preview'):
         return _build_page(out, page, log, runner)
 
 

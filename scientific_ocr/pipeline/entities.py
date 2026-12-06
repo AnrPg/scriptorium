@@ -37,7 +37,7 @@ import hashlib
 import re
 
 from ..core.labels import FIGURE_LABEL
-from ..core.model import CHEMICAL_EQUATION_KINDS, FIGURE_KINDS, chosen_text, in_output
+from ..core.model import CHEMICAL_EQUATION_KINDS, FIGURE_KINDS, chosen_text, in_output, ref
 from ..core.stats import wilson_upper
 from ..core.text import label_key
 from ..core.vocabulary import (  # noqa: F401
@@ -130,7 +130,7 @@ def number_of(label: str) -> str | None:
 
 
 def key(anchor: str, granularity: str) -> str:
-    return 'N' + hashlib.sha1(f'entity|{granularity}|{anchor}'.encode()).hexdigest()[:10]
+    return 'N' + hashlib.sha1(f'entity|{granularity}|{ref(anchor)}'.encode()).hexdigest()[:10]
 
 
 MIN_EVIDENCE = 15

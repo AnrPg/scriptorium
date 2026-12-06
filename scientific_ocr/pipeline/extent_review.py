@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 
-from ..core.model import in_output
+from ..core.model import in_output, ref
 from .structure_review import element_text, line
 
 NAME, FILE, MAX_TOKENS = 'extents', 'extent_llm.json', 220
@@ -20,7 +20,7 @@ FOLLOWING = 8
 
 
 def key(group_id: str) -> str:
-    return 'X' + hashlib.sha1(f'llm-extent|{group_id}'.encode()).hexdigest()[:10]
+    return 'X' + hashlib.sha1(f'llm-extent|{ref(group_id)}'.encode()).hexdigest()[:10]
 
 
 def targets(c: dict) -> list[dict]:

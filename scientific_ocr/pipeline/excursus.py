@@ -31,7 +31,7 @@ import hashlib
 import re
 
 from ..core.decisions import page_of
-from ..core.model import chosen_text
+from ..core.model import chosen_text, ref
 
 PLACEMENTS = ('inplace', 'chapter_end', 'book_end', 'remove')
 ENTITY_EXCURSUS = {'history': 'history', 'biography': 'biography'}     # entity type -> excursus type
@@ -194,7 +194,7 @@ def suggest(blocks: list[dict], dismissed: set, continues) -> list[dict]:
             if q >= p + 2:
                 a, z = idx[last['id']] + 1, idx[f['id']] - 1
                 if a <= z:
-                    key = 'xs' + hashlib.sha1(f'{last["id"]}>{f["id"]}'.encode()).hexdigest()[:10]
+                    key = 'xs' + hashlib.sha1(f'{ref(last["id"])}>{ref(f["id"])}'.encode()).hexdigest()[:10]
                     if key not in dismissed:
                         out.append({'key': key, 'first': flow[a]['id'], 'last': flow[z]['id'],
                                     'pages': sorted({flow[a]['page'], flow[z]['page']}), 'interrupted': last['id'],

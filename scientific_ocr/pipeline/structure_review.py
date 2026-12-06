@@ -24,7 +24,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from ..core.model import CAPTIONABLE_KINDS, EQUATION_KINDS, in_output
+from ..core.model import CAPTIONABLE_KINDS, EQUATION_KINDS, in_output, ref
 from ..core.text import strip_markup
 
 NAME, FILE, MAX_TOKENS = 'structure', 'structure_llm.json', 300   # strategy for application.llm_review
@@ -40,7 +40,7 @@ ROLES = ('section_heading', 'box_label', 'box_subheading', 'not_heading')
 UNCERTAIN_SOURCES = ('engine_rank', 'default', 'style_of_numbered', 'level_jump_closed', 'box_heading', 'labelled_element')
 _SENT_END = re.compile(r'[.;:!?·»"\')\]]\s*\**\s*$')
 def key(block_id: str) -> str:
-    return 'L' + hashlib.sha1(f'llm-structure|{block_id}'.encode()).hexdigest()[:10]
+    return 'L' + hashlib.sha1(f'llm-structure|{ref(block_id)}'.encode()).hexdigest()[:10]
 
 
 # ---------------------------------------------------------------- current structure of an element

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import hashlib
 
-from ..core.model import in_output
+from ..core.model import in_output, ref
 from ..core.vocabulary import FAMILIES, TYPES, family_of
 from .structure_review import element_text, line
 
@@ -30,7 +30,7 @@ WEAK_RULES = ('para', 'block', 'part', 'section', 'box')
 
 
 def key(target_id: str) -> str:
-    return 'M' + hashlib.sha1(f'llm-entity|{target_id}'.encode()).hexdigest()[:10]
+    return 'M' + hashlib.sha1(f'llm-entity|{ref(target_id)}'.encode()).hexdigest()[:10]
 
 
 # ---------------------------------------------------------------- what to ask

@@ -134,15 +134,17 @@ def html_to_md(html: str) -> tuple[str, list[str]]:
 
 
 
-def marker_blocks(raw: dict, page: int) -> list[dict]:
-    """`page` is the canonical 1-based page (Marker ids are 0-based: /page/2/... == page 3)."""
+def marker_blocks(raw: dict, page: int, raw_page: int | None = None) -> list[dict]:
+    """`page` is the canonical 1-based page (Marker ids are 0-based: /page/2/... == page 3). `raw_page`: the page's
+    number in the PDF the engine read, when the page has moved since (application.compose); default `page`."""
+    want = raw_page or page
     out: list[dict] = []
     pages = [(i, c) for i, c in enumerate(raw.get('children') or []) if c.get('block_type') == 'Page']
     # one run may hold several pages (reviewer regions read together: one page per region); exactly one must be
     # the requested page, by its id — never by position
-    hits = [(i, c) for i, c in pages if (m := re.match(r'/page/(\d+)/', c.get('id', ''))) and int(m.group(1)) == page - 1]
+    hits = [(i, c) for i, c in pages if (m := re.match(r'/page/(\d+)/', c.get('id', ''))) and int(m.group(1)) == want - 1]
     if len(hits) != 1:
-        raise ValueError(f'Marker output has {len(hits)} pages with id /page/{page - 1}/ ({len(pages)} pages)')
+        raise ValueError(f'Marker output has {len(hits)} pages with id /page/{want - 1}/ ({len(pages)} pages)')
     pidx, pg = hits[0]
 
     def walk(block, pointer, group):
@@ -240,7 +242,9 @@ def _resolve(doc: dict, ref: str):
     return node
 
 
-def docling_blocks(raw: dict, page: int, page_height: float) -> list[dict]:
+def docling_blocks(raw: dict, page: int, page_height: float, raw_page: int | None = None) -> list[dict]:
+    """`raw_page`: as in marker_blocks (Docling numbers pages as in the PDF it read)."""
+    want = raw_page or page
     out: list[dict] = []
     seen: set[str] = set()
 
@@ -249,7 +253,7 @@ def docling_blocks(raw: dict, page: int, page_height: float) -> list[dict]:
         if ref in seen:
             return
         seen.add(ref)
-        provs = [p for p in item.get('prov') or [] if p.get('page_no') == page]
+        provs = [p for p in item.get('prov') or [] if p.get('page_no') == want]
         label = item.get('label', '')
         if provs:
             bb = provs[0]['bbox']
