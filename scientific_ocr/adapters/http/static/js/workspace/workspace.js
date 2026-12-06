@@ -4,7 +4,7 @@ import { loopLevel, loopProgress, setLoopLevel, stepReview } from '../inspector/
 import { loopCountLater } from '../ui/loopcount.js';
 import { $, clear, h, keepScroll, pctStyle } from '../core/dom.js';
 import { NAV, navSave } from '../core/nav.js';
-import { R, S, continuable, go, kindLabel, outOfOutput, parseRoute, profileHidden } from '../core/state.js';
+import { R, S, continuable, go, kindLabel, neighbourPage, outOfOutput, parseRoute, profileHidden } from '../core/state.js';
 import { REVIEW_EL, STATE_EL } from '../core/strings.js';
 import { finishLink } from '../inspector/captions.js';
 import { queueNeighbours, renderInspector } from '../inspector/inspector.js';
@@ -209,12 +209,13 @@ export function buildWorkspace() {
   const ws = h('div', { class: 'ws' }), left = h('div', { class: 'ws-left' }), right = h('div', { class: 'ws-right' });
   v.append(ws); ws.append(left, splitter(ws), right);
   const n = pg.page, N = pg.page_count, info = pg.info || {};
+  const prev = neighbourPage(n, -1), next = neighbourPage(n, 1);      // removed pages are skipped
   const processed = !!info.state;
   left.append(h('div', { class: 'ws-tools' },
     h('div', { class: 'ws-row' },
-      h('button', { class: 'icon', disabled: n <= 1, onclick: () => go(`#/b/${b.id}/p/${n - 1}`), title: 'Προηγούμενη σελίδα (←)' }, '‹'),
+      h('button', { class: 'icon', disabled: !prev, onclick: () => go(`#/b/${b.id}/p/${prev}`), title: 'Προηγούμενη σελίδα (←)' }, '‹'),
       h('span', { class: 'small nowrap pg-of', title: `Σελίδα ${n} από ${N}` }, h('span', { class: 'wide-only' }, 'Σελίδα '), `${n} / ${N}`),
-      h('button', { class: 'icon', disabled: n >= N, onclick: () => go(`#/b/${b.id}/p/${n + 1}`), title: 'Επόμενη σελίδα (→)' }, '›'),
+      h('button', { class: 'icon', disabled: !next, onclick: () => go(`#/b/${b.id}/p/${next}`), title: 'Επόμενη σελίδα (→)' }, '›'),
       (() => { const txt = processed ? (info.state === 'needs_review' ? `${info.required} για έλεγχο` : STATE_EL[info.state]) : STATE_EL.not_processed;
         const short = processed && info.state === 'needs_review' ? [String(info.required), h('span', { class: 'wide-only' }, ' για έλεγχο')] : [txt];
         return h('span', { class: 'chip page-state st-' + (processed ? info.state : 'not_processed'), title: txt, 'aria-label': txt }, ...short); })(),

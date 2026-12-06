@@ -34,4 +34,12 @@ export function parseRoute() {
   }
   return { view: 'library' };
 }
+/** The page `dir` steps (±1) from page n, skipping pages the reviewer removed from the book: stepping through the book
+ *  (‹ ›, ← →) only visits its pages. null at either end. A removed page stays reachable from its thumbnail. */
+export function neighbourPage(n, dir) {
+  const pages = S.book?.pages || [], N = pages.length || S.page?.page_count || 0;
+  const removed = new Set(pages.filter(p => p.state === 'removed').map(p => p.page));
+  for (let m = n + dir; m >= 1 && m <= N; m += dir) if (!removed.has(m)) return m;
+  return null;
+}
 export const go = (hash) => { if (location.hash !== hash) location.hash = hash; else render(); };

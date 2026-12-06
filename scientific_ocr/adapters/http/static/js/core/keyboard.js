@@ -5,7 +5,7 @@ import { stopTypoLoop, typoActive, typoDecide, typoStep } from '../inspector/typ
 import { doRedo, doUndo } from '../core/chrome.js';
 import { $, h, isTyping } from '../core/dom.js';
 import { navStep } from '../core/nav.js';
-import { R, S, go } from '../core/state.js';
+import { R, S, go, neighbourPage } from '../core/state.js';
 import { openMultiPanel, queueNeighbours } from '../inspector/inspector.js';
 import { moveBySteps, nextPageWithWork } from '../inspector/lineage.js';
 import { toggleSelectMode } from '../inspector/multi.js';
@@ -102,8 +102,8 @@ export function multiAction(kind) {
 }
 export function queueStep(dir) { return stepReview(dir); }     // the whole-book review loop (inspector/reviewloop.js)
 export function pageStep(dir) {
-  const n = S.page.page + dir;
-  if (n >= 1 && n <= S.page.page_count) go(`#/b/${S.book.id}/p/${n}`);
+  const n = neighbourPage(S.page.page, dir);
+  if (n) go(`#/b/${S.book.id}/p/${n}`);
 }
 export function onKeydown(e) {
   const c = keyContext(e);
