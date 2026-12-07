@@ -101,7 +101,8 @@ export function pagePanel(body) {
       title: `${CAT_EL[CAT(b)]} · ${REVIEW_EL[b.review]} · περιεχόμενο από: ${b.content_source || '—'} · Σύρε για αλλαγή σειράς (ή Alt+↑/↓): τα επιλεγμένα μετακινούνται μαζί, με τη σειρά επιλογής · Ctrl/⌘ κατά το σύρσιμο: όλη η ομάδα · ⌘/Ctrl+κλικ: προσθήκη στην επιλογή · Shift+κλικ: συνεχές εύρος`,
       'aria-selected': S.multi.has(b.id) || S.sel === b.id ? 'true' : 'false',
       onmousedown: (e) => { if (e.shiftKey) e.preventDefault(); },        // Shift+click selects rows, not text
-      draggable: S.selectMode ? 'false' : 'true',
+      draggable: 'true',                                                 // also in select mode: a selection exists
+                                                                         // only there, and a click (no movement) still toggles
       ondragstart: (e) => { dragId = b.id; dragGroups = e.ctrlKey || e.metaKey; e.dataTransfer.effectAllowed = 'move';
         const set = dragSet(b.id);
         list.querySelectorAll('[data-seg]').forEach(el => set.includes(el.dataset.seg) && el.classList.add('dragging'));
