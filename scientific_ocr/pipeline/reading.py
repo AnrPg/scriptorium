@@ -5,7 +5,7 @@ One list of nodes, serialised to Markdown (pipeline.markdown) and to HTML for th
   heading   section title at its level
   para      body text; a paragraph the layout split around an insert or a page break is JOINED into one, and
             the inserts that interrupted it follow the paragraph (so no sentence is broken by a figure);
-            intercalated TEXT (a side box, flow 'insert') goes to the end of its chapter (_mark_inserts)
+            intercalated TEXT (a side box, flow 'insert') and TABLES go to the end of their chapter (_mark_inserts)
   equation  display formula (LaTeX)
   figure    an insert with its captions (pictures, drawings, charts, tables, captioned equations)
   image     source content kept as an image because it was not transcribed (nothing is dropped silently)
@@ -15,8 +15,8 @@ Export options (all optional; defaults reproduce the book as it is):
                are left out, with the captions of excluded figures (pipeline.entities.excluded_blocks)
   move         {'figures', 'sidenote', 'example@margin', …}: content moved, grouped by kind, to the end of each
                unit — 'figures' = captioned visual elements with all their caption parts; '<type>[@placement]' =
-               VERIFIED entities of that type (see _move_to_unit_end). Equations/tables/untranscribed text never
-               move on their own.
+               VERIFIED entities of that type (see _move_to_unit_end). Equations and untranscribed text never
+               move on their own (tables go to the end of the chapter anyway: _mark_inserts).
   images       'keep' (default) | 'drop' — for moved figures: keep the picture or the captions only
   unit_level   heading level that closes a unit for 'move' (1 = chapter, 2 = section …)
 Segments the reviewer OMITTED (decision set_output) are left out, with the captions of an omitted figure.
@@ -209,11 +209,29 @@ def _insert_text(n: dict) -> bool:
         for b in bl)
 
 
+def _insert_table(n: dict) -> bool:
+    """A TABLE (with its captions) placed into the text as an insert (its default; pipeline.flow), outside any
+    excursus: it goes to the end of the chapter like intercalated text (user, 2026-12-07). A table the reviewer set
+    to «Κείμενο» (flow main) keeps its place."""
+    bl = n.get('blocks') or []
+    return n['t'] == 'figure' and n.get('kind') == 'table' and bool(bl) and bl[0].get('flow') == 'insert' \
+        and not bl[0].get('excursus')
+
+
+def _insert_node(n: dict) -> bool:
+    return _insert_text(n) or _insert_table(n)
+
+
+def _anchor(n: dict) -> bool:
+    """What makes a run of inserts a span of its own (a heading alone is not one)."""
+    return n['t'] == 'para' or _insert_table(n)
+
+
 def _mark_inserts(nodes_: list[dict]) -> list[dict]:
-    """Intercalated text (_insert_text) never interrupts the course text: every run of it (consecutive insert
-    nodes, at least one of them a paragraph), or a box holding nothing else, becomes a span placed at the END OF
-    THE CHAPTER by _place_excursus, in book order, inside an <aside>-like box. It does not depend on the course
-    paragraph around it being joined: the insert moves either way."""
+    """Intercalated text (_insert_text) and tables (_insert_table) never interrupt the course text: every run of
+    them (consecutive insert nodes, at least one a paragraph or a table), or a box holding nothing else, becomes a
+    span placed at the END OF THE CHAPTER by _place_excursus, in book order, inside an <aside>-like box. It does not
+    depend on the course paragraph around it being joined: the insert moves either way."""
     out, i, k = [], 0, 0
     while i < len(nodes_):
         n = nodes_[i]
@@ -223,8 +241,8 @@ def _mark_inserts(nodes_: list[dict]) -> list[dict]:
                 depth += {'box_start': 1, 'box_end': -1}.get(nodes_[j]['t'], 0)
                 j += 1
             inner = [m for m in nodes_[i + 1:j - 1] if m['t'] not in ('box_start', 'box_end', 'group_caption')]
-            if depth == 0 and not n.get('figure') and not n.get('excursus') and inner \
-                    and all(_insert_text(m) for m in inner) and any(m['t'] == 'para' for m in inner):
+            if depth == 0 and not n.get('excursus') and inner and all(_insert_node(m) for m in inner) \
+                    and any(_anchor(m) for m in inner) and (not n.get('figure') or any(_insert_table(m) for m in inner)):
                 k += 1
                 out.append({**n, 'placement': 'chapter_end', 'span': f'ins{k}'})
                 out.extend(nodes_[i + 1:j - 1])
@@ -233,12 +251,12 @@ def _mark_inserts(nodes_: list[dict]) -> list[dict]:
                 out.extend(nodes_[i:j])
             i = j
             continue
-        if _insert_text(n):
+        if _insert_node(n):
             j = i
-            while j < len(nodes_) and _insert_text(nodes_[j]):
+            while j < len(nodes_) and _insert_node(nodes_[j]):
                 j += 1
             run = nodes_[i:j]
-            if any(m['t'] == 'para' for m in run):
+            if any(_anchor(m) for m in run):
                 k += 1
                 out.append({'t': 'box_start', 'type': 'insert', 'name': '', 'figure': False, 'blocks': [],
                             'placement': 'chapter_end', 'span': f'ins{k}'})
@@ -258,7 +276,7 @@ def _place_excursus(nodes_: list[dict], level: int) -> list[dict]:
     to the end of its SECTION ('inplace': right before the next title of the book, like a picture's caption), to the
     end of its chapter ('chapter_end': before the next heading of level <= `level`), or after everything
     ('book_end'), in book order. A box's own titles (labels of examples, questions) are not section titles.
-    Intercalated text (_mark_inserts: spans with a 'span' id) goes to the end of its chapter the same way."""
+    Intercalated text and tables (_mark_inserts: spans with a 'span' id) go to the end of their chapter the same way."""
     out, book_end, chapter, section, span = [], [], [], [], None
     for n in nodes_:
         if span is not None:

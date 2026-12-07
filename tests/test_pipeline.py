@@ -2010,6 +2010,27 @@ def test_intercalated_text_goes_to_the_end_of_the_chapter_whether_or_not_the_par
         assert ('το άζωτο (Ν) και το οξυγόνο' in md) is joined      # a linked part joins whatever it starts with
 
 
+def test_tables_go_to_the_end_of_the_chapter_like_intercalated_text():
+    """User, 2026-12-07: a table (with its caption) never interrupts the course text either: it reads at the end of
+    its chapter; a table the reviewer set to «Κείμενο» keeps its place."""
+    from scientific_ocr.pipeline import markdown
+    def blk(i, kind, text='', flow='main', level=None, **rel):
+        b = {'id': i, 'page': 1, 'kind': kind, 'chosen': {'type': 'text', 'text': text}, 'relations': {'captions': [], **rel},
+             'reasons': [], 'review': 'not_needed', 'reading_order': 0, 'excluded': {}, 'flow': flow}
+        if level:
+            b['heading_level'] = level
+        return b
+    for main in (False, True):
+        t = blk('t', 'table', '| A | B |\n|---|---|\n| 1 | 2 |', 'main' if main else 'insert', captions=['c'])
+        blocks = [blk('h1', 'heading', 'Κεφάλαιο 2', level=1), blk('p1', 'paragraph', 'Πριν τον πίνακα.'), t,
+                  blk('c', 'caption', 'Πίνακας 2.1 Τιμές.', 'insert', caption_for='t'), blk('p2', 'paragraph', 'Μετά τον πίνακα.'),
+                  blk('h2', 'heading', 'Κεφάλαιο 3', level=1)]
+        md = markdown.markdown({'blocks': blocks, 'groups': [], 'entities': [], 'source': {}, 'pages': []})
+        order = [md.index(x) for x in ('Πριν τον πίνακα', 'Μετά τον πίνακα', 'Πίνακας 2.1', 'Κεφάλαιο 3')]
+        assert (order == sorted(order)) is not main, md
+        assert md.index('Πίνακας 2.1') < md.index('Κεφάλαιο 3')
+
+
 def test_an_equation_inherits_the_role_and_box_of_the_text_around_it():
     """User, 2026-12-06: whatever reads a segment as an equation (kind, engine label, entity, «Εξίσωση με επεξήγηση»
     group) it is not an insert of its own: in the course text it is course text, inside a box it is in that box;
