@@ -20,6 +20,7 @@ from pathlib import Path
 from .. import config
 from ..adapters import glyph_shapes, latex_render, lexicon, quick_ocr, specialized
 from ..adapters import pdf as pdfio
+from ..adapters.check_store import CheckStore
 from ..adapters.event_store import EventError, EventStore, net_changes
 from ..adapters.storage import (
     PREVIEW_DIR,
@@ -46,6 +47,7 @@ from ..pipeline import (
     fills,
     glyphs,
     flow,
+    freeze,
     furniture,
     glossary,
     groups,
@@ -88,6 +90,7 @@ def build(out: Path, log: Log = print, allow_inference: bool = True,
             with book_lock(out, f'variant-{profile}'):
                 return _build(out, log, allow_inference, runner, progress, profile)
         with book_lock(out):
+            migrate_checks(out, log)
             code = _build(out, log, allow_inference, runner, progress)
             if code in (0, 5):
                 _catch_up_previews(out, log, runner)
@@ -145,6 +148,9 @@ def _build(out: Path, log: Log, allow_inference: bool, runner: SpecializedRunner
     progress('models', 0, 1)
     spec = enrich.enrich(out, blocks, runner, allow_inference, log,
                          progress=lambda done, total, **d: progress('models', done, total, **d))
+    checks = CheckStore(out).checked()
+    plan = freeze.Plan(checks, inp.human, prev)
+    freeze.page_local(blocks, plan, _merge_parts(inp))      # checked pages: what the reviewer saw (pipeline.freeze)
     _seal_machine_result(blocks)
     lap('specialised models (cache)')
     progress('render', 0, 1)
@@ -157,11 +163,15 @@ def _build(out: Path, log: Log, allow_inference: bool, runner: SpecializedRunner
                                           inp.human.get('dismissed') or ())
     lex = lexicon.lexicon((read_json(out / 'book.json', {}) or {}).get('ocr_lang'))     # loaded once per process
     lap('inputs of the structure (calibration, model votes, lexicon)')
-    struct = _document_structure(blocks, pages, inp.human, dims, heading_prior, model, lex.known if lex else None)
+    struct = _document_structure(blocks, pages, inp.human, dims, heading_prior, model, lex.known if lex else None, plan)
     lap('document structure')
     struct.update(_classify_entities(out, blocks, struct, inp.human, dims))
     _entity_excursus(blocks, pages, struct, inp.human)   # historical notes / biographies: excursus (before the flow)
     _final_flow(blocks, struct, inp.human)
+    for _ in range(3):                                 # checked pages: the flow the reviewer saw, then the flow again
+        if not freeze.flows(blocks, plan):             # (continuations follow; a segment given back is not proposed twice)
+            break
+        _final_flow(blocks, struct, inp.human)
     tables.annotate(blocks, book_profile(inp.human).get('table_default'))   # term grids (hint) + the profile's default
     struct['glossary'] = glossary.annotate(blocks, inp.human.get('glossary_pages') or {})   # entries: before the text policy
     struct['profile'] = _output_profile(blocks, struct, inp.human)
@@ -190,6 +200,8 @@ def _build(out: Path, log: Log, allow_inference: bool, runner: SpecializedRunner
         'pages': pages, **struct, **annotations, 'notation': notation_summary, 'blocks': blocks,
     }
     canonical['glossary']['entries'] = glossary.entries(canonical)   # every term with its definition (pipeline.glossary)
+    canonical['checks'] = freeze.report(plan, checks, prev, blocks, frozenset(inp.human['dismissed']))
+    freeze.compact(blocks)
     canonical['run']['signature'] = inp.human['signature']      # what this version saw (core.scopes)
     code = _publish(out, canonical, inp, spec, len(result['stale']), log, for_profile)
     lap('audit + render + write')
@@ -360,6 +372,32 @@ def _compose_pages(out: Path, inp: _Inputs, progress):
     return blocks, pages, contexts, versions
 
 
+def _merge_parts(inp: _Inputs) -> frozenset:
+    """Segments the reviewer's merges consume (they are replaced by the merged segment after the decisions)."""
+    return frozenset(mid for m in inp.human['merges'] for mid in m['members'])
+
+
+def migrate_checks(out: Path, log: Log = print) -> int:
+    """Once per book (before its first build with checked pages): every page the reviewer already worked on (a
+    decision on one of its segments) counts as checked, with what the current projection shows — so the first
+    rebuild with new code does not change pages reviewed before checking existed. Returns the pages checked."""
+    store = CheckStore(out)
+    if store.exists():
+        return 0
+    c = read_json(out / 'canonical.json') or {}
+    by_page: dict[int, list] = {}
+    for b in c.get('blocks') or []:
+        by_page.setdefault(b['page'], []).append(b)
+    worked = sorted(p for p, bl in by_page.items() if any(b.get('decisions') for b in bl))
+    store.dir.mkdir(parents=True, exist_ok=True)
+    last, built = (c.get('human') or {}).get('last_seq', 0), (c.get('run') or {}).get('built_utc')
+    for p in worked:
+        store.record(p, True, 'migration', freeze.snapshot(by_page[p]), last, built, actor='system:migration')
+    if worked:
+        log(f'checked pages: {len(worked)} pages you worked on before count as checked ({worked[:10]}…)')
+    return len(worked)
+
+
 def _seal_machine_result(blocks) -> None:
     """Record the AUTOMATIC result — after every machine stage (engines, rules, specialised models), before any
     human decision. It is what the reviewer sees and approves: `approve` pins auto_hash, so it must be taken after
@@ -368,6 +406,7 @@ def _seal_machine_result(blocks) -> None:
         b['auto_hash'] = content_hash(b['chosen'])
         b['machine_reasons'] = list(b['reasons'])     # flags before any human input (triage statistics)
         b['machine_image_only'] = b['chosen']['type'] == 'image_only'
+    freeze.seal(blocks)                               # the machine side, for the snapshot of a later page check
 
 
 def _apply_decisions(blocks, pages, contexts, inp: _Inputs):
@@ -475,8 +514,11 @@ def removed_by_reviewer(human: dict, sha: str) -> set[str]:
     return out
 
 
-def _document_structure(blocks, pages, human, dims, heading_prior=(), model=None, known=None) -> dict:
-    """Book-wide structure: needs every page and every decision (see pipeline.document for the safety contract)."""
+def _document_structure(blocks, pages, human, dims, heading_prior=(), model=None, known=None, plan=None) -> dict:
+    """Book-wide structure: needs every page and every decision (see pipeline.document for the safety contract).
+    `plan`: the checked pages (pipeline.freeze) — their segments stay in or out of the text and keep their flow."""
+    plan = plan or freeze.Plan({}, human)
+    freeze.before_structure(blocks, plan)
     dismissed = set(human['dismissed'])
     toc_ids = frozenset(m for g in human['groups'] if g.get('type') == 'toc' for m in g.get('members', [])) | \
         frozenset(m for e in human['assigned'].values() if e.get('entity_type') == 'toc' for m in e.get('members', []))
@@ -489,6 +531,7 @@ def _document_structure(blocks, pages, human, dims, heading_prior=(), model=None
     fixes += captions.continuations(blocks, {p['page']: p.get('typography_ref') for p in pages},
                                     {p['page']: (p.get('coverage') or {}).get('unit', 1.0) for p in pages}, dismissed)
     captions.finalize(blocks)
+    fixes = freeze.furniture(blocks, plan, fixes)
     for b in blocks:
         b['lineage'], b['content_source'] = lineage.trace(b), lineage.content_source(b)
     merged_into = {mid: into['into'] for p in pages for into in p.get('merged', []) for mid in into['members']}
@@ -700,7 +743,8 @@ BOOK_WIDE_FIELDS = ('role', 'excluded', 'heading_level', 'heading_level_source',
                     'heading_evidence', 'heading_shift', 'section_path', 'running_head', 'engine_rank',
                     'style_of_numbered', 'human_style', 'model', 'typography_rel', 'flow', 'entities', 'references', 'references_dismissed',
                     'box_head', 'groups', 'review_triage', 'excursus', 'excursus_root', 'profile_omitted',
-                    'strand', 'continue_hint', 'continues_target_broken', 'opener_for', 'chapter_opener')
+                    'strand', 'continue_hint', 'continues_target_broken', 'opener_for', 'chapter_opener',
+                    'flow_frozen', 'flow_machine')
 BOOK_WIDE_RELATIONS = ('continues_in', 'continues_from', 'continues_strand', 'interrupted_by', 'refers_to')
 BOOK_WIDE_REASONS = ('EXCLUDED_AS_PAGE_FURNITURE', 'ENGINE_FURNITURE_IN_BODY', 'CAPTION_CONTINUATION',
                      'CAPTION_ACROSS_PAGES', 'HEADING_NUMBER_DUPLICATE', 'HEADING_NUMBER_OUT_OF_ORDER',
@@ -770,6 +814,8 @@ def _build_page(out: Path, page: int, log: Log, runner: SpecializedRunner) -> in
     one = _Inputs({**inp.src, 'pages_processed': [page]}, inp.pdf, inp.extraction, inp.regions_index, inp.human, inp.crossread)
     blocks, pages, contexts, _ = _compose_pages(out, one, lambda *a, **k: None)
     enrich.enrich(out, blocks, runner, True, log)
+    freeze.page_local(blocks, freeze.Plan({p: r for p, r in CheckStore(out).checked().items() if p == page}, inp.human, prev),
+                      _merge_parts(inp))
     _seal_machine_result(blocks)
     sha = inp.src['sha256']
     page_merges = [m for m in inp.human['merges'] if int(m['page']) == page]

@@ -7,6 +7,7 @@ live in application.use_cases, one module per responsibility; App composes them 
 from __future__ import annotations
 
 from .use_cases.base import PROFILES, ServiceError  # noqa: F401  (public names of the application layer)
+from .use_cases.checks import ChecksService
 from .use_cases.entities import EntityService
 from .use_cases.excursus import ExcursusService
 from .use_cases.export import ExportService
@@ -21,5 +22,5 @@ from .use_cases.views import ViewsService
 
 
 class App(LibraryService, ViewsService, ReviewService, TriageService, StructureService, HierarchyService, EntityService,
-          ExcursusService, ExportService, ProfileService, SpellingService):
+          ExcursusService, ExportService, ProfileService, SpellingService, ChecksService):
     """The application: library, read views, review, triage, structure, entity, export and output-profile use cases."""

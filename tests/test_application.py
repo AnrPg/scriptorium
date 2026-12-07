@@ -1616,3 +1616,87 @@ def test_a_long_model_batch_caches_each_result_as_it_comes_and_reports_progress(
     assert 'no result for' in res['b2']['error'] and seen[0] == (0, 4) and seen[-1] == (2, 4)
     again = specialized.run('unimernet', jobs[:2], tmp_path, False, log=lambda m: None)
     assert all(r['cached'] for r in again.values())                      # the two done are not read again
+
+
+def _rewrite_marker(out, old, new):
+    import json
+    f = out / 'raw' / 'marker' / 'p0001-test' / 'out.json'
+    f.write_text(f.read_text().replace(old, new))
+    return json
+
+
+def test_checked_page_keeps_what_the_reviewer_saw_and_proposes_the_machine_change(app):
+    """A CHECKED page keeps its page-local state through a rebuild: a new machine reading of a segment (here: the
+    engine's output changed, as after a code or model change) is not applied; it becomes a proposal. Accepting it
+    applies the new reading; an unchecked page takes machine changes as before."""
+    a, out = app
+    alpha = next(b for b in a.page('run', 1)['blocks'] if 'Alpha paragraph' in (b['chosen'].get('text') or ''))
+    r = a.check_page('run', 1, True, 'button')
+    assert r['checked'] and r['changed'] and a.page('run', 1)['check']['checked']
+    assert a.check_page('run', 1, True, 'dwell')['changed'] is False           # same state: nothing new recorded
+    assert next(p for p in a.book('run')['pages'] if p['page'] == 1)['checked']
+    assert a.book('run')['pending']['count'] == 0                              # a check is not an edit of the book
+    _rewrite_marker(out, 'Alpha paragraph line two continues', 'Alpha paragraph line 2 continues')
+    assert build(out) == 0
+    c, _ = load(out)
+    seg = next(b for b in c['blocks'] if b['id'] == alpha['id'])
+    assert 'line two' in seg['chosen']['text'] and 'content' in seg.get('frozen', [])
+    props = a.page('run', 1)['check']['proposals']
+    prop = next(x for x in props if x['block_id'] == alpha['id'] and x['field'] == 'content')
+    assert prop['kept'] and 'line 2' in prop['after'] and 'line two' in prop['before']
+    a.resolve_checks('run', [prop['key']], accept=True)
+    assert prop['key'] not in {x['key'] for x in a.page('run', 1)['check']['proposals']}   # gone at once
+    assert build(out) == 0
+    c, _ = load(out)
+    assert 'line 2' in next(b for b in c['blocks'] if b['id'] == alpha['id'])['chosen']['text']
+    assert not [x for x in a.page('run', 1)['check']['proposals'] if x['block_id'] == alpha['id']]
+    # not checked any more (explicitly): a dwell does not check it again, and machine changes apply directly
+    a.check_page('run', 1, False, 'button')
+    assert a.check_page('run', 1, True, 'dwell')['checked'] is False
+    _rewrite_marker(out, 'Alpha paragraph line 2 continues', 'Alpha paragraph line II continues')
+    assert build(out) == 0
+    c, _ = load(out)
+    assert 'line II' in next(b for b in c['blocks'] if b['id'] == alpha['id'])['chosen']['text']
+    assert not (c.get('checks') or {}).get('proposals')
+
+
+def test_checked_page_keeping_a_proposal_and_acting_after_the_check(app):
+    """«Keep» dismisses the proposal and the old state stays. A segment the reviewer acts on AFTER the check is not
+    frozen (the newer intent wins); the next check of the page records the new state."""
+    a, out = app
+    blocks = a.page('run', 1)['blocks']
+    alpha = next(b for b in blocks if 'Alpha paragraph' in (b['chosen'].get('text') or ''))
+    a.check_page('run', 1, True, 'key')
+    _rewrite_marker(out, 'Alpha paragraph line two continues', 'Alpha paragraph line 2 continues')
+    assert build(out) == 0
+    prop = next(x for x in a.page('run', 1)['check']['proposals'] if x['block_id'] == alpha['id'])
+    a.resolve_checks('run', [prop['key']], accept=False)
+    assert build(out) == 0
+    c, _ = load(out)
+    assert 'line two' in next(b for b in c['blocks'] if b['id'] == alpha['id'])['chosen']['text']
+    assert not [x for x in a.page('run', 1)['check']['proposals'] if x['block_id'] == alpha['id']]
+    a.decide('run', alpha['id'], 'approve')                     # after the check: this segment follows the events
+    assert build(out) == 0
+    c, _ = load(out)
+    seg = next(b for b in c['blocks'] if b['id'] == alpha['id'])
+    assert 'line 2' in seg['chosen']['text'] and 'content' not in seg.get('frozen', [])
+
+
+def test_pages_worked_on_before_checks_existed_count_as_checked(app):
+    """The first build with checked pages: a page with a reviewer decision counts as checked, with what the
+    projection showed — the rebuild does not change it; a page never worked on is not checked."""
+    from scientific_ocr.adapters.check_store import CheckStore
+    a, out = app
+    alpha = next(b for b in a.page('run', 1)['blocks'] if 'Alpha paragraph' in (b['chosen'].get('text') or ''))
+    other = next(b for b in a.page('run', 1)['blocks'] if b['id'] != alpha['id'] and b['review'] in ('required', 'recommended'))
+    a.decide('run', other['id'], 'approve')
+    assert build(out) == 0
+    import shutil
+    shutil.rmtree(out / 'checks', ignore_errors=True)            # as a book built before checks existed
+    _rewrite_marker(out, 'Alpha paragraph line two continues', 'Alpha paragraph line 2 continues')
+    assert build(out) == 0
+    rec = CheckStore(out).get(1)
+    assert rec['checked'] and rec['via'] == 'migration'
+    c, _ = load(out)
+    assert 'line two' in next(b for b in c['blocks'] if b['id'] == alpha['id'])['chosen']['text']
+    assert any(x['field'] == 'content' for x in c['checks']['proposals'])

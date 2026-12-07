@@ -33,6 +33,7 @@ from pathlib import Path
 
 from ..adapters import extraction
 from ..adapters import pdf as pdfio
+from ..adapters.check_store import DIR as CHECKS_DIR, CheckStore
 from ..adapters.event_store import EventStore, fold
 from ..adapters.storage import Library, atomic_write, book_lock, read_json
 from ..core import scopes
@@ -405,11 +406,27 @@ def _write_events(stage: Path, books: dict, order: list[str], parts, profiles: d
     for bid in order:
         pm = maps[bid]
         rng = [min(pm.values()), max(pm.values())] if merging else None
-        out += translate_events(books[bid].events.load(), pm, max([e['seq'] for e in out] or [0]), own_range=rng,
+        offset = max([e['seq'] for e in out] or [0])
+        out += translate_events(books[bid].events.load(), pm, offset, own_range=rng,
                                 profile=profiles[order[0]] if bid != order[0] else None)
+        _write_checks(stage, books[bid].dir, pm, offset)
     (stage / 'events.jsonl').write_text(''.join(json.dumps(e, ensure_ascii=False) + '\n' for e in out),
                                         encoding='utf-8')
     EventStore(stage).state()                    # an invalid result raises here: nothing is moved
+
+
+def _write_checks(stage: Path, book_dir: Path, pm: PageMap, offset: int):
+    """The checked pages of one book (adapters.check_store) at their new positions: page and segment ids
+    translated, `as_of` (a seq of the event log) offset like the events."""
+    for page, rec in CheckStore(book_dir).all().items():
+        if pm.page(page) == page and page not in pm:
+            continue                                  # a page that is not part of the new book
+        new = translate(rec, pm)
+        if 'as_of' in new:
+            new['as_of'] = (rec.get('as_of') or 0) + offset
+        dest = stage / CHECKS_DIR / f'p{pm.page(page):04d}.json'
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(new, ensure_ascii=False), encoding='utf-8')
 
 
 def run_spec(spec_path: Path) -> int:

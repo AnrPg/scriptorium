@@ -221,6 +221,10 @@ class Book:
                   if any(e.get('status') != 'OK' for e in p.get('engines', {}).values())}
         dims = (c.get('source') or {}).get('page_dims_pt', {})
         removed = set(self.removed_pages())
+        from collections import Counter
+        from .check_store import CheckStore                # (it writes through this module)
+        checked = {p for p, r in CheckStore(self.dir).all().items() if r.get('checked')}
+        proposals = Counter(x['page'] for x in (c.get('checks') or {}).get('proposals') or [])
         out = []
         for p in range(1, self.page_count() + 1):
             if p in removed:
@@ -231,7 +235,7 @@ class Book:
                     s['state'] = 'failed'
             else:
                 s = {'state': 'not_processed', 'blocks': 0, 'required': 0, 'recommended': 0, 'decided': 0}
-            out.append({'page': p, 'dims': dims.get(str(p)), **s})
+            out.append({'page': p, 'dims': dims.get(str(p)), **s, 'checked': p in checked, 'proposals': proposals.get(p, 0)})
         return out
 
     def page_preview(self, page: int) -> dict | None:

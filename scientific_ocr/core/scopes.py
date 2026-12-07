@@ -11,7 +11,7 @@ SCOPED to the profile in force when it was recorded, and a profile sees:
     Carrying is transitive (what `from` itself carried is carried along, never past either point), and the events
     of all sources replay in their original order: on the same segment, the later decision wins.
 GLOBAL events are about the book itself, not about an output: which pages it has, how a page is OCR'd, which
-profile is in force, carrying, undo/redo.
+profile is in force, carrying, which state of a checked page to keep (check_accept), undo/redo.
 
 History is never rewritten: an event without `scope` (recorded before scopes existed) belongs to the profile in
 force at that point of the log, and a switch without `carry` (also from before) carried everything — exactly how
@@ -23,7 +23,8 @@ from __future__ import annotations
 
 from .profiles import DEFAULT
 
-GLOBAL = frozenset({'output_profile', 'profile_copy', 'page_remove', 'page_restore', 'page_profile', 'glyph_map', 'undo', 'redo'})
+GLOBAL = frozenset({'output_profile', 'profile_copy', 'page_remove', 'page_restore', 'page_profile', 'glyph_map', 'check_accept',
+                    'undo', 'redo'})
 CARRY = ('copy', 'separate')
 _ALL = float('inf')
 

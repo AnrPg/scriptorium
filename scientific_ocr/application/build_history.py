@@ -33,7 +33,9 @@ HISTORY = Path('cache') / 'builds'
 CURRENT = HISTORY / 'current.json'
 _CODE = Path(__file__).resolve().parents[1]                 # the scientific_ocr package
 # book files that are NOT build inputs: outputs, the event log (keyed separately), run state
-_NOT_INPUTS = set(OUTPUTS) | {'events.jsonl', 'progress.json'}
+# checks.jsonl: the audit trail of page checks (adapters.check_store); a check records what the outputs already show,
+# so it never makes a kept build different from a rebuild
+_NOT_INPUTS = set(OUTPUTS) | {'events.jsonl', 'progress.json', 'checks.jsonl'}
 _UI_SETTINGS = {'page_updates_paused'}                      # book.json keys the build never reads
 
 

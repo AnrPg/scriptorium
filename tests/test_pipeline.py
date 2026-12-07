@@ -2102,3 +2102,71 @@ def test_empty_marker_box_takes_docling_pieces_inside_it_on_their_line():
     ctx = SimpleNamespace(unit=1.0)
     big = d('Abbreviations, xxiii CHAPTER 1 Introduction, 1', [50, 50, 560, 700])
     assert page._inside(ctx, {'bbox': [395, 38, 565, 92]}, pieces + [big]) == pieces
+
+
+def test_checked_page_keeps_segments_in_or_out_of_the_text_and_their_flow():
+    """pipeline.freeze on the book-wide stages: a segment the reviewer saw in the text stays in it when the machine
+    now calls it page furniture (and the furniture fix is dropped), one seen out of the text stays out, and a
+    frozen flow is kept while the automatic one is proposed."""
+    from scientific_ocr.pipeline import freeze, flow
+    def blk(i, text, **kw):
+        return {'id': f'p1_{i:08x}', 'page': 1, 'kind': 'paragraph', 'chosen': {'type': 'text', 'text': text},
+                'reasons': [], 'review': 'recommended', 'display_crop': False, 'relations': {}, 'decisions': [], **kw}
+    a, b, c = blk(1, 'Running head 12'), blk(2, 'Body text that was a header'), blk(3, 'A paragraph')
+    snap = {'blocks': {a['id']: {'excluded': None, 'role': None, 'flow': 'main'},
+                       b['id']: {'excluded': 'running_title', 'role': 'page_header'},
+                       c['id']: {'excluded': None, 'role': None, 'flow': 'insert'}}, 'order': None}
+    plan = freeze.Plan({1: {'checked': True, 'snapshot': snap, 'as_of': 0}}, {'history': [], 'applies': set()})
+    blocks = [a, b, c]
+    freeze.before_structure(blocks, plan)
+    a['excluded'] = {'as': 'running_title', 'key': 'k-a'}       # the machine now takes `a` out, keeps `b` in
+    a['role'], a['review'] = 'page_header', 'not_needed'
+    fixes = freeze.furniture(blocks, plan, [{'key': 'k-a', 'kind': 'furniture', 'blocks': [a['id']]}])
+    assert not a.get('excluded') and a['review'] == 'recommended' and fixes == []
+    assert b['excluded']['as'] == 'running_title' and b['review'] == 'not_needed'
+    flow.annotate(blocks)
+    assert freeze.flows(blocks, plan) and c['flow_override'] == 'insert' and c['flow_frozen']
+    flow.annotate(blocks)
+    assert c['flow'] == 'insert' and c['flow_machine'] == 'main' and not freeze.flows(blocks, plan)
+    fields = {(x['block_id'], x['field']) for x in plan.proposals}
+    assert fields == {(a['id'], 'excluded'), (b['id'], 'excluded'), (c['id'], 'flow')}
+    # accepted: the new value applies and is no longer proposed
+    plan2 = freeze.Plan({1: {'checked': True, 'snapshot': snap, 'as_of': 0}},
+                        {'history': [{'seq': 1, 'type': 'check_accept', 'page': 1, 'block_id': c['id'], 'field': 'flow',
+                                      'token': 'main'}], 'applies': {1}})
+    c2 = blk(3, 'A paragraph')
+    flow.annotate([c2])
+    assert not freeze.flows([c2], plan2)
+    assert c2['flow'] == 'main' and not plan2.proposals
+
+
+def test_checked_page_keeps_reading_order_and_caption_links_and_reports_new_segments():
+    """pipeline.freeze before the result is sealed: the order the reviewer saw comes back (a new segment keeps
+    its slot), a caption stays with its figure, and a segment that appeared is reported (it cannot be undone)."""
+    from scientific_ocr.core.model import content_hash
+    from scientific_ocr.pipeline import freeze
+    def blk(i, kind, text='', **kw):
+        ch = {'type': 'text', 'text': text} if text else {'type': 'image_only'}
+        return {'id': f'p1_{i:08x}', 'page': 1, 'kind': kind, 'chosen': ch, 'reasons': [], 'review': 'recommended',
+                'display_crop': False, 'relations': {}, 'decisions': [], **kw}
+    fig, cap, x, y = blk(1, 'figure'), blk(2, 'caption', 'Figure 1. Cells'), blk(3, 'paragraph', 'First'), blk(4, 'paragraph', 'Second')
+    fig['relations']['captions'] = [cap['id']]
+    cap['relations'].update(caption_for=fig['id'], inferred=True)
+    seen = [x, y, fig, cap]
+    freeze.seal(seen)
+    snap = freeze.snapshot(seen)
+    assert snap['order'] == [x['id'], y['id'], fig['id'], cap['id']]
+    # the machine now: y before x, the caption unlinked, a new segment z
+    x2, y2, fig2, cap2 = (dict(b, relations={}, machine=None) for b in (x, y, fig, cap))
+    for b in (x2, y2, fig2, cap2):
+        b.pop('machine')
+    z = blk(5, 'paragraph', 'New')
+    blocks = [y2, x2, z, fig2, cap2]
+    plan = freeze.Plan({1: {'checked': True, 'snapshot': snap, 'as_of': 0}}, {'history': [], 'applies': set()})
+    freeze.page_local(blocks, plan)
+    assert [b['id'] for b in blocks] == [x['id'], y['id'], z['id'], fig['id'], cap['id']]
+    assert cap2['relations']['caption_for'] == fig['id'] and fig2['relations']['captions'] == [cap['id']]
+    assert {x['field'] for x in plan.proposals} == {'order', 'caption', 'segments'}
+    seg = next(x for x in plan.proposals if x['field'] == 'segments')
+    assert not seg['kept'] and '1 νέα' in seg['after']
+    assert all(content_hash(b['chosen']) for b in blocks)

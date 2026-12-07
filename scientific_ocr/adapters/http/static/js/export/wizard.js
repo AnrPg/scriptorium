@@ -235,7 +235,8 @@ export function tabPages(body) {
         careful.has(p.page)
           ? h('span', { class: 'chip st-rechecking', title: 'Προσεκτική επανεξέταση σε εξέλιξη (πολλά προβλήματα διάταξης)· οι αποφάσεις σε αυτή τη σελίδα θα ξαναζητηθούν όταν έρθει το νέο αποτέλεσμα' },
               p.page === now ? h('span', { class: 'spin' }) : null, 'Επανεξετάζεται')
-          : h('span', { class: 'chip st-' + p.state }, p.state === 'needs_review' ? `${p.required} για έλεγχο` : STATE_EL[p.state]))));
+          : h('span', { class: 'chip st-' + p.state }, p.state === 'needs_review' ? `${p.required} για έλεγχο` : STATE_EL[p.state]),
+        p.checked ? h('span', { class: 'chip checked', title: 'Ελέγχθηκε: μια ενημέρωση δεν αλλάζει όσα είδες' + (p.proposals ? ` · ${p.proposals} αλλαγές περιμένουν απόφαση` : '') }, '✓' + (p.proposals ? ` ${p.proposals}` : '')) : null)));
   }
   body.append(grid);
   if (S.selPages.size) {

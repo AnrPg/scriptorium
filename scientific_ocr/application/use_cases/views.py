@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from ...adapters import pdf as pdfio
+from ...adapters.check_store import CheckStore
 from ...adapters.storage import Book, NotFound
 from ...core import lineage
 from ...core.model import REVIEW_PRIORITY, chosen_text, in_reader_output
@@ -38,7 +39,13 @@ class ViewsService(ServiceBase):
         view_info = {k: (info or {}).get(k) for k in ('state', 'suggestions', 'hidden', 'replaced_by_region',
                                                        'engines', 'required', 'recommended')}
         view_info['suggestions'] = [s for s in (view_info['suggestions'] or []) if s.get('key') not in dismissed]
+        chk = CheckStore(b.dir).get(page) or {}
+        done = dismissed | {e.get('key') for e in st['history'] if e.get('type') == 'check_accept' and e['seq'] in st['applies']}
+        props = [x for x in (c.get('checks') or {}).get('proposals') or [] if x['page'] == page and x['key'] not in done]
         return {'page': page, 'page_count': b.page_count(), 'dims': dims, 'blocks': blocks,
+                'check': {'checked': bool(chk.get('checked')), 'via': chk.get('via'), 'ts': chk.get('ts'),
+                          'proposals': props,
+                          'changes': [x for x in (c.get('checks') or {}).get('changes') or [] if x['page'] == page]},
                 'preview': {'applied': pv['applied'], 'built_utc': pv['built_utc']} if pv else None,
                 'info': view_info,
                 'regions': [r for r in st['regions'] if int(r['page']) == page],
@@ -234,9 +241,11 @@ def _block_view(x: dict) -> dict:
             'lineage', 'content_source', 'caption_role', 'caption_label', 'caption_role_source', 'references', 'references_dismissed',
             'merge_id', 'merged_from', 'groups', 'entities', 'excluded', 'omitted', 'profile_omitted', 'kept', 'text_norm', 'notation',
             'chosen', 'display_crop', 'rule_corrections', 'evidence', 'decisions', 'figure_text_candidates', 'relations',
-            'match', 'flow_override', 'continues_override', 'continues_target', 'continues_target_broken', 'strand', 'continue_hint', 'opener_for', 'chapter_opener', 'excursus', 'glossary', 'glossary_letter', 'table_layout', 'table_key', 'table_list', 'table_default')
+            'match', 'flow_override', 'continues_override', 'continues_target', 'continues_target_broken', 'strand', 'continue_hint', 'opener_for', 'chapter_opener', 'flow_frozen', 'frozen', 'excursus', 'glossary', 'glossary_letter', 'table_layout', 'table_key', 'table_list', 'table_default')
     v = {k: x.get(k) for k in keep if x.get(k) not in (None, [], {})}
     v['reasons'] = x['reasons']                        # always present in the view model, even when empty
+    if x.get('flow_frozen'):                           # kept by a page check (pipeline.freeze), not the reviewer's choice
+        v.pop('flow_override', None)
     if x['kind'] == 'table' and (lst := tables.as_list(x, chosen_text(x))):
         v['list_items'] = lst                          # how the outputs read it (pipeline.tables): shown as such
     if x['kind'] == 'table' and (src := tables.source_text(x)) and (ax := tables.axes(src[0])):

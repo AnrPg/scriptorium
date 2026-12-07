@@ -9,6 +9,7 @@ import { R, S, go, neighbourPage } from '../core/state.js';
 import { openMultiPanel, queueNeighbours } from '../inspector/inspector.js';
 import { moveBySteps, nextPageWithWork } from '../inspector/lineage.js';
 import { toggleSelectMode } from '../inspector/multi.js';
+import { toggleCheck } from '../inspector/check.js';
 import { dialogOpen, modal } from '../ui/feedback.js';
 import { EMBED } from '../ui/page_overlay.js';
 import { VIEWS, clearSelection, omitTargets, renderWorkspace, selectBlock, setView, removeSegments, toggleContinuation, toggleDraw, toggleOmit, toolOn } from '../workspace/workspace.js';
@@ -76,6 +77,7 @@ export const SHORTCUTS = [
   { keys: 'L', label: 'Ετικέτα & δομή', group: 'segment', match: K('l'), when: c => free(c) && c.A.label, run: (e, c) => c.A.label() },
   { keys: 'J / K', label: 'Επόμενο / προηγούμενο προς έλεγχο (σε όλο το βιβλίο, χωρίς αλλαγή σελίδας με το χέρι)', group: 'page', match: K(['j', 'k']), when: free, run: (e) => queueStep(keyOf(e) === 'j' ? 1 : -1) },
   { keys: '← / → · PgUp / PgDn', label: 'Προηγούμενη / επόμενη σελίδα (σελίδες στη σειρά, χωρίς τον έλεγχο)', group: 'page', match: K(['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']), when: free, run: (e) => pageStep(['ArrowLeft', 'PageUp'].includes(e.key) ? -1 : 1) },
+  { keys: 'V', label: 'Η σελίδα ελέγχθηκε / όχι (ελεγμένη: μια ενημέρωση δεν αλλάζει όσα είδες· και μετά από 4″ στη σελίδα)', group: 'page', match: K('v'), when: c => free(c) && !!S.page?.info?.state, run: () => toggleCheck('key') },
   { keys: 'R', label: 'Σχεδίαση περιοχής (Σάρωση)', group: 'page', match: K('r'), when: c => free(c) && toolOn('region'), run: () => toggleDraw() },
   { keys: 'B', label: 'Εμφάνιση πλαισίων (Σάρωση)', group: 'page', match: K('b'), when: c => free(c) && toolOn('boxes'), run: () => { S.showBoxes = !S.showBoxes; renderWorkspace(); } },
 ];

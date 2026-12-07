@@ -7,7 +7,8 @@ from .scopes import CARRY
 UNDOABLE = {'decision', 'rule_add', 'rule_remove', 'region_add', 'region_remove', 'block_hide', 'block_show',
             'page_profile', 'merge_add', 'merge_remove', 'group_add', 'group_remove', 'suggestion_dismiss',
             'class_accept', 'entity_confirm', 'entity_assign', 'entity_remove', 'page_remove', 'page_restore',
-            'excursus_set', 'excursus_remove', 'output_profile', 'profile_copy', 'glossary_page', 'glyph_map'}
+            'excursus_set', 'excursus_remove', 'output_profile', 'profile_copy', 'glossary_page', 'glyph_map',
+            'check_accept'}
 # Decisions about a segment's CONTENT. "Value" actions set the content; `approve` only confirms the current
 # version; `revert` returns the segment to the machine result.
 VALUE_ACTIONS = {'approve_candidate', 'replace_text', 'replace_latex', 'mark_image_only', 'mark_unreadable', 'revert'}
@@ -35,6 +36,8 @@ EVENT_FIELDS = {
     'profile_copy': {'from', 'to'},         # carry the decisions of profile `from` (up to `upto`) into `to`
     'glyph_map': {'key', 'char'},           # a symbol-font glyph's character for the whole book (pipeline.glyphs);
                                             # char None = undecided again; 'pages': where it occurs (page-local)
+    'check_accept': {'page', 'field', 'token'},   # a checked page (pipeline.freeze) takes the machine's new value of
+                                            # `field` (of segment `block_id`, or of the page) identified by `token`
     'undo': {'targets'}, 'redo': {'targets'},
 }
 # Required fields of a decision per action (one of a tuple-set suffices).

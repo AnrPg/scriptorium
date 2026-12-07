@@ -1,3 +1,4 @@
+import { checkChip } from '../inspector/check.js';
 import { B, api, pageImage } from '../core/api.js';
 import { refresh } from '../core/chrome.js';
 import { loopLevel, loopProgress, setLoopLevel, stepReview } from '../inspector/reviewloop.js';
@@ -219,6 +220,7 @@ export function buildWorkspace() {
       (() => { const txt = processed ? (info.state === 'needs_review' ? `${info.required} για έλεγχο` : STATE_EL[info.state]) : STATE_EL.not_processed;
         const short = processed && info.state === 'needs_review' ? [String(info.required), h('span', { class: 'wide-only' }, ' για έλεγχο')] : [txt];
         return h('span', { class: 'chip page-state st-' + (processed ? info.state : 'not_processed'), title: txt, 'aria-label': txt }, ...short); })(),
+      processed ? checkChip() : null,
       h('span', { class: 'spacer' }),
       processed ? h('div', { class: 'seg-ctl view-switch', role: 'tablist' }, VIEWS.map(([k, l, t], i) =>
         h('button', { class: S.leftView === k ? 'on' : '', role: 'tab', 'aria-selected': S.leftView === k ? 'true' : 'false', title: `${l} (${i + 1}) — ${t}`, 'aria-label': l,

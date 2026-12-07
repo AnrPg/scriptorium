@@ -653,6 +653,22 @@ class Handler(BaseHTTPRequestHandler):
     def dismiss(self, bid, key):
         self._json(200, self.app.dismiss_suggestion(bid, key, self._actor()))
 
+    # ---------------------------------------------------------------- checked pages (use_cases.checks)
+    @route('POST', r'/api/books/([\w.-]+)/pages/(\d+)/check')
+    def check_page(self, bid, n):
+        body = self._body()
+        self._json(200, self.app.check_page(bid, int(n), body.get('checked', True) is not False, body.get('via') or 'button',
+                                            self._actor()))
+
+    @route('GET', r'/api/books/([\w.-]+)/checks')
+    def checks(self, bid):
+        self._json(200, self.app.checks(bid))
+
+    @route('POST', r'/api/books/([\w.-]+)/checks/resolve')
+    def checks_resolve(self, bid):
+        body = self._body()
+        self._json(200, self.app.resolve_checks(bid, body.get('keys') or [], body.get('accept') is True, self._actor()))
+
     @route('POST', r'/api/books/([\w.-]+)/pages/(\d+)/profile')
     def profile(self, bid, n):
         self._json(200, self.app.set_profile(bid, int(n), self._body().get('profile', 'diligent'), self._actor()))
