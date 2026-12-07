@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from ..core.decisions import CONTENT_ACTIONS, VALUE_ACTIONS, VALUE_DECISIONS
+from ..core.decisions import CONTENT_ACTIONS, VALUE_ACTIONS, VALUE_DECISIONS, page_of
 from ..core.geometry import covered_by
 from ..core.model import CAPTIONABLE_KINDS, EQUATION_KINDS, MAX_HEADING_LEVEL, content_hash
 from ..core.reasons import flag
@@ -231,14 +231,30 @@ def _i_table_layout(blk, p):
 
 def _set_continuation(b, d, ctx):
     """Whether this paragraph CONTINUES the previous body paragraph (interrupted by an insert or a page break):
-    True links them (one paragraph in linear outputs), False never links them, 'auto' = the automatic test."""
+    True links them (one paragraph in linear outputs), False never links them, 'auto' = the automatic test.
+    `from_block`: WHICH paragraph it continues (any strand, any earlier page: pipeline.flow resolves it, so a target
+    on another page is not checked here — a page rebuilt alone does not hold it)."""
     b['continues_override'] = None if d['continues'] == 'auto' else bool(d['continues'])
+    if d['continues'] is True and d.get('from_block'):
+        b['continues_target'] = d['from_block']
+    else:
+        b.pop('continues_target', None)
 
 
 def _v_continuation(blk, p, find):
     if p.get('continues') not in (True, False, 'auto'):
         raise CommandError('continues must be true, false or "auto"')
-    return {'continues': p['continues']}
+    t = p.get('from_block')
+    if not t:
+        return {'continues': p['continues']}
+    a = find(t)
+    if p['continues'] is not True:
+        raise CommandError('a paragraph to continue is named only with continues = true')
+    if a is None or a['id'] == blk['id'] or (page_of(a['id']) or 0) > (page_of(blk['id']) or 0):
+        raise CommandError('the paragraph to continue must be an earlier segment')
+    if a['kind'] in CAPTIONABLE_KINDS | EQUATION_KINDS | {'caption', 'heading'}:
+        raise CommandError('only a text paragraph can be continued')
+    return {'continues': True, 'from_block': a['id']}
 
 
 def _v_output(blk, p, find):

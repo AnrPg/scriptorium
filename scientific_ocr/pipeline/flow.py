@@ -19,6 +19,14 @@ and body paragraphs that the page layout split (a sentence interrupted by an ins
 with relations.continues_in / relations.continues_from, so a linear reader knows exactly where the interrupted
 text resumes. Detection is script-independent: the first part does not end a sentence and the second part
 starts in lowercase (or the first ends with a hyphenation).
+
+The reviewer may say WHICH paragraph a segment continues (set_continuation with a target, `continues_target`):
+then the link is made whatever the strands, and the segment READS IN ITS TARGET'S STRAND — it takes the target's
+role and box (a paragraph of a box cut by the page break is still that box's paragraph, even where the next page
+shows no box). «It continues» without a target links the last paragraph of the segment's own strand; when that
+one ends its sentence (or there is none) and exactly ONE other strand has an open paragraph (no sentence end) on
+the same or the previous page, that one is meant (open_elsewhere). The same single open paragraph is offered as a
+HINT (`continue_hint`) on a segment that starts like a continuation but has nothing to continue in its strand.
 """
 from __future__ import annotations
 
@@ -106,6 +114,39 @@ def continues(prev: str, nxt: str) -> bool:
         or (prev[-1:].isalpha() and _greek(prev[-12:]) and _LATIN_WORD.match(nxt) is not None)
 
 
+def starts_mid_sentence(nxt: str) -> bool:
+    """The text opens like the rest of a sentence (lowercase word, or a token that never starts one by its form)."""
+    nxt = nxt.lstrip(' *_"«(')
+    return bool(nxt) and ((nxt[0].isalpha() and nxt[0].islower()) or bool(_MID_SENTENCE_TOKEN.match(nxt)))
+
+
+def _closed(a: dict) -> bool:
+    """The paragraph ends its sentence (nothing can continue it, except where the reviewer says so)."""
+    t = _text(a).rstrip()
+    return not t or (bool(_SENTENCE_END.search(t)) and not t.endswith(('-', '‐')))
+
+
+def open_elsewhere(b: dict, key: str, last: dict) -> tuple[dict, int] | None:
+    """The ONE paragraph of another strand that is still open (no sentence end) on b's page or the page before —
+    a page break that cut a box's paragraph and opened the next page outside the box. None when none or several."""
+    cands = [v for k, v in last.items() if k != key and not _closed(v[0]) and v[0]['page'] >= b['page'] - 1]
+    return cands[0] if len(cands) == 1 else None
+
+
+def _target(b: dict, by_id: dict, pos: dict, i: int) -> dict | None:
+    """The paragraph the reviewer says b continues (set_continuation with a target), when it is still a text
+    segment BEFORE b in reading order; otherwise b is marked `continues_target_broken` (the plain «continues» then
+    applies)."""
+    t = b.get('continues_target') if b.get('continues_override') else None
+    if not t:
+        return None
+    a = by_id.get(t)
+    if a is None or pos[t] >= i or a.get('flow') == 'furniture' or (a['kind'] in NEVER_CONTINUES and a['kind'] != 'excerpt'):
+        b['continues_target_broken'] = True
+        return None
+    return a
+
+
 NEVER_CONTINUES = INSERT_KINDS | {'caption', 'heading'}
 BOX_LABELS = {'labelled_element', 'box_heading'}      # pipeline.sections: titles of boxes and their sub-headings
 
@@ -135,18 +176,35 @@ def annotate(blocks: list[dict], inserts: frozenset = frozenset(), boxes: dict |
     (sidenotes) — an equation there keeps the insert default."""
     boxes = dict(boxes or {})
     by_id = {b['id']: b for b in blocks}
+    pos = {b['id']: i for i, b in enumerate(blocks)}
     inherited = _inherit(blocks, by_id, inserts, boxes, equations, aside)
     boxed = frozenset(boxes)
     last: dict[str, tuple[dict, int]] = {}
+    joined: dict[str, str] = {}                        # segment -> the strand of the paragraph it continues
+    strand = lambda x: joined.get(x['id']) or strand_of(x, boxes)
+
+    def adopt(b, a) -> str:                            # b reads where a is: a's strand, role and box
+        joined[b['id']] = k = strand(a)
+        b['flow'] = a['flow']
+        boxes.pop(b['id'], None)
+        if a['id'] in boxes:
+            boxes[b['id']] = boxes[a['id']]
+        return k
     for i, b in enumerate(blocks):
         b['flow'] = inherited.get(b['id']) or role(b, by_id, inserts | boxed)
         for k in ('continues_in', 'continues_from', 'interrupted_by', 'continues_strand'):
             b['relations'].pop(k, None)
+        for k in ('strand', 'continue_hint', 'continues_target_broken'):
+            b.pop(k, None)
         if b['flow'] == 'furniture':
             continue
-        if b.get('flow_override') == 'insert' and b['id'] not in boxed and b['kind'] != 'heading':
+        target = _target(b, by_id, pos, i)
+        if target is not None:                         # the reviewer named the paragraph: its strand, role, box
+            key = adopt(b, target)
+        elif b.get('flow_override') == 'insert' and b['id'] not in boxed and b['kind'] != 'heading':
             continue                                   # text the reviewer placed as an insert: outside every strand
-        key = strand_of(b, boxes)
+        else:
+            key = strand_of(b, boxes)
         if b['kind'] == 'heading':
             if not (key == 'main' and b.get('heading_level_source') in BOX_LABELS):
                 last.pop(key, None)                    # a heading starts new text in its own context only
@@ -157,10 +215,23 @@ def annotate(blocks: list[dict], inserts: frozenset = frozenset(), boxes: dict |
                                                        # sentence runs through it, never ends or resumes in it
         if b['kind'] in NEVER_CONTINUES and not (b['kind'] == 'excerpt' and b['flow'] == 'main'):
             continue                                   # an excerpt with text in the course text IS text: the text a
-        prev = last.get(key)                           # continuation resumes may be one (never skipped over)
+                                                       # continuation resumes may be one (never skipped over)
+        b['strand'] = key
+        prev = (target, pos[target['id']]) if target is not None else last.get(key)
         forced = b.get('continues_override')          # the reviewer's decision (set_continuation) beats the test
+        if target is None and forced is not False and (prev is None or _closed(prev[0])):
+            other = open_elsewhere(b, key, last)       # its own strand has no open paragraph: another strand's?
+            if other is not None and forced:
+                prev, key = other, adopt(b, other[0])
+                b['strand'] = key
+            elif other is not None and starts_mid_sentence(_text(b)):
+                b['continue_hint'] = other[0]['id']
         if prev is not None and (forced if forced is not None else continues(_text(prev[0]), _text(b))):
             a = prev[0]
+            old = by_id.get(a['relations'].get('continues_in'))
+            if old is not None and old is not b:       # the reviewer's link replaces the automatic one
+                for k in ('continues_from', 'interrupted_by', 'continues_strand'):
+                    old['relations'].pop(k, None)
             a['relations']['continues_in'] = b['id']
             b['relations']['continues_from'] = a['id']
             b['relations']['continues_strand'] = key
@@ -168,7 +239,7 @@ def annotate(blocks: list[dict], inserts: frozenset = frozenset(), boxes: dict |
             for x in blocks[prev[1] + 1:i]:
                 if x.get('flow') == 'furniture':
                     continue
-                k = strand_of(x, boxes)
+                k = strand(x)
                 if k == key:
                     if x.get('flow') == 'insert' and x['kind'] not in EQUATION_KINDS and x['id'] not in inherited:   # a formula is part of the
                         breaks.append(x['id'])                                         # text: it interrupts nothing

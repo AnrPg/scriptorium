@@ -298,17 +298,40 @@ function propertiesCard(blk, book, decide, seg, rerender) {
     // box / excursus); only visual content (figures, tables, equations, captions) never continues a paragraph
     const textual = continuable(blk);
     const ctx = blk.relations?.continues_strand && blk.relations.continues_strand !== 'main' ? ' (μέσα στο ίδιο πλαίσιο/παρέκβαση)' : '';
-    const val = [blk.flow === 'insert' ? 'παρεμβολή' : 'κείμενο', cont ? ` · ↳ συνεχίζει προηγούμενη παράγραφο${ctx}` : '',
-      blk.flow_override || forced != null ? ' (δική σου επιλογή)' : ''].join('');
+    const fromPg = cont && +((/^p(\d+)_/.exec(cont) || [])[1] || blk.page);
+    const val = [blk.flow === 'insert' ? 'παρεμβολή' : 'κείμενο', cont ? ` · ↳ συνεχίζει προηγούμενη παράγραφο${fromPg !== blk.page ? ` (σ. ${fromPg})` : ''}${ctx}` : '',
+      blk.flow_override || forced != null ? ' (δική σου επιλογή)' : '',
+      blk.continues_target_broken ? ' · η παράγραφος που όρισες δεν υπάρχει πια ή είναι μετά' : ''].join('');
+    const hint = !cont && blk.continue_hint && forced !== false;
+    const hintPg = hint && +((/^p(\d+)_/.exec(blk.continue_hint) || [])[1] || blk.page);
     const send = (action, extra, msg) => act(() => api(`${B(book.id)}/decide`, { body: { block_id: blk.id, action, ...extra } }), msg);
-    return row('flow', 'Ροή', h('span', { class: 'prop-line' }, val), act1('flow', 'Αλλαγή ▾'), () => h('div', { class: 'col' },
+    return row('flow', 'Ροή', h('span', { class: 'prop-line' }, val, hint ? h('span', { class: 'small', title: 'Ξεκινά σαν συνέχεια πρότασης και μόνο μία παράγραφος (σε άλλο πλαίσιο) έμεινε ανοιχτή' }, ` · πιθανή συνέχεια παραγράφου σ. ${hintPg} `,
+        h('button', { class: 'small', onclick: () => send('set_continuation', { continues: true, from_block: blk.continue_hint }, `Συνέχεια της παραγράφου σ. ${hintPg}`) }, 'Σύνδεση')) : null),
+      act1('flow', 'Αλλαγή ▾'), () => h('div', { class: 'col' },
       h('div', { class: 'small mut' }, 'Παρεμβολή = σχήμα/πίνακας/εξίσωση μέσα στο κείμενο. Συνέχεια = η παράγραφος συνεχίζει την προηγούμενη, που διακόπηκε από παρεμβολή ή αλλαγή σελίδας· στην εξαγωγή ενώνονται σε μία.'),
       h('div', { class: 'row small' }, 'Ρόλος:', [['main', 'Κείμενο'], ['insert', 'Παρεμβολή'], ['auto', 'Αυτόματα']].map(([k, l]) =>
         h('button', { class: 'small' + ((blk.flow_override || 'auto') === k ? ' primary' : ''), onclick: () => send('set_flow', { flow: k }, `Ροή: ${l}`) }, l))),
       textual ? h('div', { class: 'row small', title: 'Πλήκτρο F: Συνέχεια «Ναι» (ξανά: αυτόματα)' }, 'Συνέχεια της προηγούμενης παραγράφου (F):', [[true, 'Ναι'], [false, 'Όχι'], ['auto', 'Αυτόματα']].map(([k, l]) =>
         h('button', { class: 'small' + ((forced == null ? 'auto' : forced) === k ? ' primary' : ''), onclick: () => send('set_continuation', { continues: k }, `Συνέχεια: ${l}`) }, l)))
         : h('div', { class: 'small mut' }, 'Συνέχεια παραγράφου: μόνο για κείμενο (όχι σχήματα, πίνακες, εξισώσεις, λεζάντες, τίτλους).'),
-      textual ? h('div', { class: 'small mut' }, 'Η συνέχεια αναζητείται στο ίδιο πλαίσιο: κυρίως κείμενο με κυρίως κείμενο (και πάνω από παρεκβάσεις), κείμενο ενός πλαισίου/παρέκβασης με το ίδιο πλαίσιο/παρέκβαση.') : null));
+      textual ? h('div', { class: 'small mut' }, 'Η συνέχεια αναζητείται στο ίδιο πλαίσιο: κυρίως κείμενο με κυρίως κείμενο (και πάνω από παρεκβάσεις), κείμενο ενός πλαισίου/παρέκβασης με το ίδιο πλαίσιο/παρέκβαση. Αν η παράγραφος που συνεχίζει είναι σε άλλο πλαίσιο (π.χ. πλαίσιο που κόπηκε στην αλλαγή σελίδας), διάλεξέ την παρακάτω: το τμήμα μπαίνει στο πλαίσιό της.') : null,
+      textual ? continuePicker(blk, send) : null));
+  };
+  // WHICH paragraph it continues (pipeline/flow.py: a named target links across boxes and the segment reads in the
+  // target's box): the last paragraph of every strand on this page and the two before, from the server
+  const continuePicker = (blk, send) => {
+    const box = h('div', { class: 'col' }, h('div', { class: 'small mut' }, 'Φόρτωση παραγράφων…'));
+    api(`${B(book.id)}/blocks/${encodeURIComponent(blk.id)}/continue-options`).then(r => {
+      clear(box);
+      if (!r.options.length) { box.append(h('div', { class: 'small mut' }, 'Καμία παράγραφος κειμένου πριν από αυτό το τμήμα.')); return; }
+      box.append(h('div', { class: 'small' }, h('b', {}, 'Συνεχίζει την παράγραφο:')),
+        ...r.options.map(o => h('button', { class: 'small cont-opt' + (o.current ? ' primary' : ''), style: { textAlign: 'left', whiteSpace: 'normal' },
+          title: o.open ? 'Η παράγραφος δεν τελειώνει πρόταση' : 'Η παράγραφος τελειώνει με τέλος πρότασης',
+          onclick: () => send('set_continuation', { continues: true, from_block: o.id }, `Συνέχεια της παραγράφου σ. ${o.page}`) },
+          h('span', { class: 'small mut' }, `σ. ${o.page} · ${o.label}${o.hint ? ' · προτείνεται' : ''}${o.current ? ' · τρέχουσα' : ''}`), h('br'),
+          `…${o.tail}${o.open ? ' ⟶' : ''}`)));
+    }).catch(e => { clear(box); box.append(h('div', { class: 'small badge-bad' }, `Οι παράγραφοι δεν φορτώθηκαν: ${e.message || e}`)); });
+    return box;
   };
   // how a TABLE is read (pipeline/tables.py): a table, or a list of its cells by rows / by columns. A grid of terms
   // («Βασικοί όροι») is a list: automatic when the cells look like terms and independent evidence agrees

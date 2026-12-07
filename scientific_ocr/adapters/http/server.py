@@ -460,6 +460,10 @@ class Handler(BaseHTTPRequestHandler):
     def block_history(self, bid, block):
         self._json(200, self.app.block_history(bid, block))
 
+    @route('GET', r'/api/books/([\w.-]+)/blocks/([\w.-]+)/continue-options')
+    def continue_options(self, bid, block):
+        self._json(200, self.app.continue_options(bid, block))
+
     @route('POST', r'/api/books/([\w.-]+)/blocks/([\w.-]+)/relabel')
     def relabel(self, bid, block):
         self._json(200, self.app.relabel(bid, block, self._body().get('label') or {}, self._actor()))

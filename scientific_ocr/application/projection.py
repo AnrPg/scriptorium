@@ -382,14 +382,14 @@ def _apply_decisions(blocks, pages, contexts, inp: _Inputs):
     def follow(d):
         if d['action'] in RELATIONAL:
             d = {**d, 'block_id': into.get(d['block_id'], d['block_id'])}
-        return {**d, **{k: into.get(d[k], d[k]) for k in ('figure_id', 'after', 'before') if d.get(k)}}
+        return {**d, **{k: into.get(d[k], d[k]) for k in ('figure_id', 'after', 'before', 'from_block') if d.get(k)}}
     decisions = [follow(d) for d in human['decisions']]
     replaced = {x['block_id'] for p in pages for x in p.get('replaced_by_region', []) + p.get('hidden', [])}
     replaced |= removed_by_reviewer(human, sha)
     # superseded: the segment or its target was removed by a later action of yours, or a merge made them ONE
     gone = lambda d: d['block_id'] in replaced or any(d.get(k) in replaced or d.get(k) == d['block_id']
-                                                      for k in ('figure_id', 'after', 'before'))
-    after_merge = lambda d: bool({d['block_id'], d.get('figure_id'), d.get('after'), d.get('before')} & merged_ids)
+                                                      for k in ('figure_id', 'after', 'before', 'from_block'))
+    after_merge = lambda d: bool({d['block_id'], d.get('figure_id'), d.get('after'), d.get('before'), d.get('from_block')} & merged_ids)
     result = overlay.apply(blocks, [d for d in decisions if not after_merge(d)], gone)
     merges = merge.apply(blocks, human['merges'], sha, lambda p, bid, bb: contexts[p].crop(bid, bb, pad=4), pages)
     later = overlay.apply(blocks, [d for d in decisions if after_merge(d)], gone)
@@ -697,7 +697,8 @@ def _calibration_books(out: Path) -> list[dict]:
 BOOK_WIDE_FIELDS = ('role', 'excluded', 'heading_level', 'heading_level_source', 'heading_style', 'heading_hints',
                     'heading_evidence', 'heading_shift', 'section_path', 'running_head', 'engine_rank',
                     'style_of_numbered', 'human_style', 'model', 'typography_rel', 'flow', 'entities', 'references', 'references_dismissed',
-                    'box_head', 'groups', 'review_triage', 'excursus', 'excursus_root', 'profile_omitted')
+                    'box_head', 'groups', 'review_triage', 'excursus', 'excursus_root', 'profile_omitted',
+                    'strand', 'continue_hint', 'continues_target_broken')
 BOOK_WIDE_RELATIONS = ('continues_in', 'continues_from', 'continues_strand', 'interrupted_by', 'refers_to')
 BOOK_WIDE_REASONS = ('EXCLUDED_AS_PAGE_FURNITURE', 'ENGINE_FURNITURE_IN_BODY', 'CAPTION_CONTINUATION',
                      'CAPTION_ACROSS_PAGES', 'HEADING_NUMBER_DUPLICATE', 'HEADING_NUMBER_OUT_OF_ORDER',

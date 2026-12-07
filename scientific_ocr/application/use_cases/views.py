@@ -10,7 +10,8 @@ from ...core import lineage
 from ...core.model import REVIEW_PRIORITY, chosen_text, in_reader_output
 from ...core.reasons import REASONS
 from ...core.text import symbol_plain
-from ...pipeline import html_preview, markdown, rag, tables
+from ...core.vocabulary import entity_label
+from ...pipeline import flow, html_preview, markdown, rag, tables
 from ...pipeline.inline import inline_html
 from ...pipeline.triage import critical
 from .base import PROFILES, ServiceBase, ServiceError, _now  # noqa: F401
@@ -56,6 +57,32 @@ class ViewsService(ServiceBase):
         machine = [{'engine': c['engine'], 'text': c.get('text'), 'latex': c.get('latex') if isinstance(c.get('latex'), str)
                     else ' '.join(c.get('latex') or []) or None} for c in blk['candidates'] if c.get('text') or c.get('latex')]
         return {'machine': machine, 'proposals': props, 'events': evs, 'current': blk['chosen']}
+
+    def continue_options(self, book_id: str, block_id: str) -> dict:
+        """The paragraphs a segment may continue (set_continuation with from_block): the last text segment of every
+        strand (course text, each box, each excursus) before it, on its page and the CONTINUE_PAGES pages before,
+        most recent first; an open one (no sentence end) is likelier. Strands come from the full projection."""
+        b = self._book(book_id)
+        c = b.canonical() or {}
+        blk = self._block(b, block_id)
+        last: dict[str, dict] = {}
+        for x in c.get('blocks', []):
+            if x['id'] == block_id:
+                break
+            k = _strand(x)
+            if k and x['page'] >= blk['page'] - CONTINUE_PAGES:
+                last[k] = x
+        cur = (blk.get('relations') or {}).get('continues_from')
+        seen = self._blocks_seen(b)
+        if cur and cur in seen and cur not in {x['id'] for x in last.values()}:
+            last.setdefault(_strand(seen[cur]) or 'main', seen[cur])
+        names = _strand_names(c)
+        opts = [{'id': x['id'], 'page': x['page'], 'strand': k, 'label': names(k),
+                 'tail': ' '.join(chosen_text(x).split())[-90:], 'open': not flow._closed(x), 'current': x['id'] == cur,
+                 'hint': x['id'] == blk.get('continue_hint')}
+                for k, x in last.items()]
+        opts.sort(key=lambda o: (not o['current'], not o['hint'], not o['open'], -o['page']))
+        return {'block': block_id, 'options': opts[:CONTINUE_MAX]}
 
     def render_inline(self, text: str) -> dict:
         """A segment's text rendered EXACTLY as the output renders it (same function as the exports and the page
@@ -161,13 +188,53 @@ def _dims(b: Book, page: int):
     return info[page - 1]['width'], info[page - 1]['height']
 
 
+CONTINUE_PAGES = 2         # continue_options: how many pages back a continued paragraph is looked for
+CONTINUE_MAX = 8
+
+
+def _strand(x: dict) -> str | None:
+    """The strand of a text segment (pipeline.flow); for a book built before strands were recorded, its box as the
+    segment's groups/entities show it."""
+    if x.get('strand'):
+        return x['strand']
+    if x.get('flow') in (None, 'furniture') or x['kind'] in flow.NEVER_CONTINUES or 'strand' in x:
+        return None
+    if x['flow'] == 'main':
+        return 'main'
+    ent = next((e.get('key') for e in x.get('entities') or [] if e.get('family') != 'insert'), None)
+    return f'e:{ent}' if ent else f'g:{x["groups"][0]}' if x.get('groups') else None
+
+
+def _strand_names(c: dict):
+    """strand key (pipeline.flow.strand_of) -> a name the reviewer recognises."""
+    ents = {e.get('key'): e for e in c.get('entities') or []}
+    grps = {g.get('id'): g for g in c.get('groups') or []}
+    exc = {x.get('id'): x for x in c.get('excursus') or []}
+    plain = lambda t: ' '.join((t or '').replace('*', '').split())[:50]
+
+    def name(k: str) -> str:
+        if k == 'main':
+            return 'Κυρίως κείμενο'
+        kind, _, ref = k.partition(':')
+        if kind == 'e' and ref in ents:
+            e = ents[ref]
+            label = plain(e.get('label'))
+            return entity_label(e.get('type') or '') + (f' · {label}' if label else '')
+        if kind == 'g' and ref in grps:
+            return f'Ομάδα · {plain(grps[ref].get("name")) or grps[ref].get("type") or ref}'
+        if kind == 'x' and ref in exc:
+            return f'Παρέκβαση · {exc[ref].get("name") or ref}'
+        return {'e': 'Κατηγορία', 'g': 'Ομάδα', 'x': 'Παρέκβαση'}.get(kind, k)
+    return name
+
+
 def _block_view(x: dict) -> dict:
     keep = ('id', 'page', 'kind', 'original_kind', 'role', 'source', 'region_id', 'reading_order', 'review', 'reasons',
             'human_notes', 'heading_level', 'heading_level_source', 'section_path', 'flow', 'engine_label',
             'lineage', 'content_source', 'caption_role', 'caption_label', 'caption_role_source', 'references', 'references_dismissed',
             'merge_id', 'merged_from', 'groups', 'entities', 'excluded', 'omitted', 'profile_omitted', 'kept', 'text_norm', 'notation',
             'chosen', 'display_crop', 'rule_corrections', 'evidence', 'decisions', 'figure_text_candidates', 'relations',
-            'match', 'flow_override', 'continues_override', 'excursus', 'glossary', 'glossary_letter', 'table_layout', 'table_key', 'table_list', 'table_default')
+            'match', 'flow_override', 'continues_override', 'continues_target', 'continues_target_broken', 'strand', 'continue_hint', 'excursus', 'glossary', 'glossary_letter', 'table_layout', 'table_key', 'table_list', 'table_default')
     v = {k: x.get(k) for k in keep if x.get(k) not in (None, [], {})}
     v['reasons'] = x['reasons']                        # always present in the view model, even when empty
     if x['kind'] == 'table' and (lst := tables.as_list(x, chosen_text(x))):

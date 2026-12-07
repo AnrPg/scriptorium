@@ -1466,6 +1466,50 @@ def test_reviewer_overrides_reading_flow_and_continuations():
     assert p3['relations'].get('continues_from') == 'q'                                  # forced by the reviewer
 
 
+def test_continuation_across_boxes_names_its_paragraph_and_reads_in_its_box():
+    """A box's paragraph cut by the page break resumes at the top of the next page, where nothing marks the box:
+    «it continues» links the ONE open paragraph (another strand's) instead of the closed course paragraph; the
+    reviewer may name the paragraph (from_block); either way the part reads in the box, takes its role, and the
+    open box paragraph is offered as a hint while undecided. A named target that is gone is reported."""
+    from scientific_ocr.pipeline import flow, overlay
+    def b(i, page, text, kind='paragraph'):
+        return {'id': i, 'page': page, 'kind': kind, 'chosen': {'type': 'text', 'text': text}, 'relations': {},
+                'reasons': [], 'review': 'not_needed'}
+    def mk():
+        return [b('c', 53, 'The previous sections described fundamentals.'), b('x1', 53, 'In accordance with this, all of which are'),
+                b('y1', 53, 'Many proteins are secreted from the cell.'), b('k', 54, 'known to be mutated in defects.'),
+                b('m', 54, 'The promoter consists of elements.')]
+    boxes = {'x1': 'e:app', 'y1': 'g:box32'}
+    blocks = mk()
+    flow.annotate(blocks, boxes=boxes)
+    k = blocks[3]
+    assert not k['relations'].get('continues_from') and k['continue_hint'] == 'x1'       # undecided: a hint only
+    ctx = {'blocks': blocks, 'by_id': {x['id']: x for x in blocks}}
+    overlay.COMMANDS['set_continuation'](k, {'continues': True}, ctx)                    # «Ναι» (F)
+    flow.annotate(blocks, boxes=boxes)
+    assert k['relations']['continues_from'] == 'x1' and k['relations']['continues_strand'] == 'e:app'
+    assert k['flow'] == 'insert' and k['strand'] == 'e:app'                               # reads in the box
+    assert blocks[4]['flow'] == 'main' and not blocks[4]['relations'].get('continues_from')
+    blocks = mk()
+    k = blocks[3]
+    ctx = {'blocks': blocks, 'by_id': {x['id']: x for x in blocks}}
+    ev = overlay.decision_event('set_continuation', k, {'continues': True, 'from_block': 'y1'}, ctx['by_id'].get)
+    assert ev['from_block'] == 'y1'
+    overlay.COMMANDS['set_continuation'](k, ev, ctx)                                    # the reviewer names it
+    flow.annotate(blocks, boxes={**boxes, 'k': 'e:own'})                                 # even from its own box
+    assert k['relations']['continues_from'] == 'y1' and k['strand'] == 'g:box32'
+    assert blocks[2]['relations']['continues_in'] == 'k'
+    for bad in ({'continues': False, 'from_block': 'y1'}, {'continues': True, 'from_block': 'k'}, {'continues': True, 'from_block': 'nope'}):
+        try:
+            overlay.decision_event('set_continuation', k, bad, ctx['by_id'].get)
+            raise AssertionError(bad)
+        except overlay.CommandError:
+            pass
+    k['continues_target'] = 'gone'
+    flow.annotate(blocks, boxes=boxes)
+    assert k['continues_target_broken'] and k['relations']['continues_from'] == 'x1'     # falls back to «Ναι»
+
+
 def test_continuation_resumes_the_text_right_above_even_a_region_read_again():
     """A region read again (an excerpt with text, in the course text) IS the text above: a continuation is never
     linked over it to an earlier paragraph; an excerpt that is only an image stays an insert and is skipped."""
