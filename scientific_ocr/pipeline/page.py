@@ -322,6 +322,11 @@ def _from_marker(ctx: PageContext, eb: dict) -> dict:
         _as_figure(ctx, blk, eb, dcs)
     elif eb['kind'] == 'math':
         _as_equation(blk, latex or eb['text'], eb['ref'], chemical=False)
+    elif not plain_text(eb['text']) and (other := _other_reading(inside := _inside(ctx, eb, dcs))):
+        _set_text(ctx, blk, other, ','.join(d['ref'] for d in inside if plain_text(d['text'])))
+        flag(blk, 'MARKER_EMPTY_OTHER_READ')           # one reading: the crop stays visible for review
+        run_text_checks(blk, Evidence(kind=blk['kind'], latex=[], agreement='single_engine', similarity=None,
+                                      second_text=''))
     elif not plain_text(eb['text']):
         _as_empty(blk, eb['role'])
     else:
@@ -375,6 +380,34 @@ def _as_figure(ctx, blk, eb, dcs):
         flag(blk, 'LEWIS_DOTS_IMAGE_AUTHORITATIVE')
     elif cls['kind'] == 'molecular_structure':
         flag(blk, 'CHEM_STRUCTURE_IMAGE_AUTHORITATIVE')
+
+
+INSIDE = 0.8                   # a Docling piece read for an empty Marker box must lie (this much) inside it
+
+
+def _inside(ctx: PageContext, eb: dict, dcs: list) -> list:
+    """The Docling pieces lying inside Marker's box (with a small margin): the alignment may match one Marker box
+    to a much larger Docling element (a whole contents list), whose text is not this box's."""
+    p = PAD * ctx.unit
+    box = [eb['bbox'][0] - p, eb['bbox'][1] - p, eb['bbox'][2] + p, eb['bbox'][3] + p]
+    return [d for d in dcs if geo.covered_by(d['bbox'], box) >= INSIDE]
+
+
+PAD = 3.0
+
+
+def _other_reading(dcs: list) -> str:
+    """Docling's reading of a box Marker read as EMPTY (a chapter band «C H A P T E R 4», a letter-spaced or
+    coloured title): its pieces in reading order (top to bottom, left to right). Text one engine read is never
+    dropped for an image because the other engine read nothing."""
+    parts = [d for d in dcs if plain_text(d['text'])]
+    lines: list[list[dict]] = []                       # pieces sharing a line (vertical overlap): a big «4» beside
+    for d in sorted(parts, key=lambda d: d['bbox'][1]):  # «CHAPTER» starts higher but is on the same line
+        top, bot = d['bbox'][1], d['bbox'][3]
+        line = next((ln for ln in lines if min(bot, max(x['bbox'][3] for x in ln)) - max(top, min(x['bbox'][1] for x in ln))
+                     >= 0.5 * min(bot - top, max(x['bbox'][3] for x in ln) - min(x['bbox'][1] for x in ln))), None)
+        (line.append(d) if line is not None else lines.append([d]))
+    return ' '.join(x['text'].strip() for ln in lines for x in sorted(ln, key=lambda x: x['bbox'][0]))
 
 
 def _as_empty(blk, role):

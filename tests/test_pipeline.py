@@ -2048,3 +2048,17 @@ def test_an_equation_inherits_the_role_and_box_of_the_text_around_it():
     assert f['e3'] == 'insert' and flow.strand_of(bl[5], {'b1': 'g:G1', 'e3': 'g:G1'}) == 'g:G1'
     assert f['m1'] == 'insert' and f['e4'] == 'insert'
     assert not bl[2]['relations'].get('continues_from')              # a formula read as text never takes a link
+
+
+def test_empty_marker_box_takes_docling_pieces_inside_it_on_their_line():
+    """Marker read a band as EMPTY while Docling read it in pieces («CHAPTER» and a taller «4» that starts higher):
+    the text is kept (never an image for want of one engine's reading), pieces on one line left to right, and only
+    pieces that lie inside the box (the alignment may match a much larger Docling element)."""
+    from types import SimpleNamespace
+    from scientific_ocr.pipeline import page
+    d = lambda t, bb: {'text': t, 'bbox': bb}
+    pieces = [d('4', [520, 40, 560, 90]), d('CHAPTER', [400, 55, 510, 80])]
+    assert page._other_reading(pieces) == 'CHAPTER 4'
+    ctx = SimpleNamespace(unit=1.0)
+    big = d('Abbreviations, xxiii CHAPTER 1 Introduction, 1', [50, 50, 560, 700])
+    assert page._inside(ctx, {'bbox': [395, 38, 565, 92]}, pieces + [big]) == pieces

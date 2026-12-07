@@ -40,6 +40,8 @@ REASONS: dict[str, Reason] = {
                         'Η περιοχή εντοπίστηκε αλλά δεν βγήκε κείμενο', stage='layout'),
     'RUNNING_HEADER_EMPTY': R('recommended', True, 'running header/page number without text',
                               'Κεφαλίδα/αριθμός σελίδας χωρίς κείμενο', stage='layout'),
+    'MARKER_EMPTY_OTHER_READ': R('recommended', True, 'Marker read no text here; Docling\'s reading is used',
+                                 'Το Marker δεν διάβασε κείμενο εδώ· χρησιμοποιείται η ανάγνωση του Docling', stage='layout'),
     'SINGLE_ENGINE_DOCLING': R('required', True, 'only Docling found this region; Marker missed it',
                                'Μόνο το Docling βρήκε την περιοχή· το Marker τη έχασε', stage='layout'),
     # Policy (reviewer decision, 2026-11-02): Marker is the primary engine and statistically the more reliable
