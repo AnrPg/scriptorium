@@ -91,27 +91,49 @@ def skeleton(t: str) -> str:
 
 def contains(head: str, title: str) -> bool:
     """The running head quotes the title (fuzzy: OCR of small print is noisy): some window of the head, as long
-    as the title, has SequenceMatcher ratio >= RUNNING_MATCH with it.
+    as the title, has SequenceMatcher ratio >= RUNNING_MATCH with it."""
+    return _contains_sk(skeleton(head), skeleton(title))
 
-    Fast but EXACT: ratio = 2M/(|w|+|t|), and the matches M of any window are bounded by the multiset overlap of the
-    window (hence of the whole head) with the title. A head that cannot reach the threshold even on that bound is
-    rejected without running SequenceMatcher; per window, quick_ratio (the same bound) is checked first. The
-    matcher indexes the title once (set_seq2) and only swaps windows. Results are identical to the plain loop."""
-    h, t = skeleton(head), skeleton(title)
+
+@functools.lru_cache(maxsize=262144)
+def _contains_sk(h: str, t: str) -> bool:
+    """contains() on skeletons. Cached: a book compares the same running heads and outline lines with the same
+    titles in every build and every leave-one-out pass.
+
+    Fast but EXACT: ratio = 2M/(|w|+|t|), and the matches M of a window are bounded by the multiset overlap of the
+    window with the title (what quick_ratio computes). That overlap is kept for a SLIDING window (one character in,
+    one out), so only windows that can reach the threshold run SequenceMatcher, which indexes the title once
+    (set_seq2) and only swaps windows. Results are identical to the plain loop."""
     if len(t) < 6 or len(t) > len(h) + 2:
         return False
     if t in h:
         return True
     n = len(t)
-    windows = [h[i:i + n] for i in range(0, max(1, len(h) - n + 1))]
-    best_len = len(windows[0]) + n                        # all windows have the same length
-    if 2 * _overlap(h, t) < RUNNING_MATCH * best_len:     # upper bound over every window
+    m = min(n, len(h))                                    # every window has this length (one window when h < t)
+    total = m + n
+    if 2.0 * _overlap(h, t) / total < RUNNING_MATCH:      # upper bound over every window
         return False
-    sm = SequenceMatcher(None, '', t)                     # same settings as SequenceMatcher(None, w, t)
-    for w in windows:
-        sm.set_seq1(w)
-        if sm.quick_ratio() >= RUNNING_MATCH and sm.ratio() >= RUNNING_MATCH:
-            return True
+    need, have, ov = Counter(t), Counter(), 0
+    for c in h[:m]:
+        have[c] += 1
+        if have[c] <= need[c]:
+            ov += 1
+    sm = None
+    for i in range(0, max(1, len(h) - n + 1)):
+        if i:
+            out, inn = h[i - 1], h[i + m - 1]
+            if have[out] <= need[out]:
+                ov -= 1
+            have[out] -= 1
+            have[inn] += 1
+            if have[inn] <= need[inn]:
+                ov += 1
+        if 2.0 * ov / total >= RUNNING_MATCH:             # == quick_ratio() of this window
+            if sm is None:
+                sm = SequenceMatcher(None, '', t)         # same settings as SequenceMatcher(None, w, t)
+            sm.set_seq1(h[i:i + m])
+            if sm.ratio() >= RUNNING_MATCH:
+                return True
     return False
 
 
@@ -217,10 +239,18 @@ def _running_anchors(headings, heads) -> dict[str, int]:
 @functools.lru_cache(maxsize=8)
 def _running_anchors_of(titles: tuple, heads: tuple) -> tuple:
     series = defaultdict(lambda: defaultdict(set))       # series -> heading id -> pages quoting it
+    by_head = defaultdict(list)                          # each distinct head (skeleton) is compared once
+    for text, ser, page in heads:
+        by_head[skeleton(text)].append((ser, page))
+    by_title = defaultdict(list)
     for bid, t in titles:
-        for text, ser, page in heads:
-            if contains(text, t):
-                series[ser][bid].add(page)
+        by_title[skeleton(t)].append(bid)
+    for t, bids in by_title.items():
+        for h, places in by_head.items():
+            if _contains_sk(h, t):
+                for bid in bids:
+                    for ser, page in places:
+                        series[ser][bid].add(page)
     changing = [s for s in series.values() if len(s) > 1]
     inner = {h for s in changing for h in s}
     outer = {h for s in series.values() if len(s) == 1 for h in s} - inner
@@ -299,11 +329,18 @@ def outlines(blocks: list[dict], hidden_texts: list) -> list[list[str]]:
 def _outline_siblings(headings, page_lines) -> list[set]:
     """Sets of heading ids that one page's outline lines name together (>= OUTLINE_MIN): siblings."""
     out = []
-    heads = [(b['id'], t, len(skeleton(t))) for b in headings for t in (_title(b),)]   # titles computed once
+    by_title = defaultdict(list)                          # each distinct title (skeleton) is matched once
+    for b in headings:
+        if len(t := skeleton(_title(b))) >= 6:
+            by_title[t].append(b['id'])
+    titles = list(by_title.items())
     for lines in page_lines:
-        sized = [(ln, len(skeleton(ln))) for ln in lines]
-        named = {i for i, t, lt in heads for ln, ll in sized          # cheap length test first, then the match
-                 if ll <= lt + 8 and contains(ln, t)}
+        named = set()
+        for ln in {skeleton(x) for x in lines}:
+            ll = len(ln)
+            for t, ids in titles:                         # cheap length tests first, then the match
+                if len(t) - 2 <= ll <= len(t) + 8 and _contains_sk(ln, t):
+                    named.update(ids)
         if len(named) >= OUTLINE_MIN:
             out.append(named)
     return out
