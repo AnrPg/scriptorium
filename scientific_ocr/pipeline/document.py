@@ -202,7 +202,7 @@ def box_headings(groups, blocks, dismissed) -> list[dict]:
 
 # ---------------------------------------------------------------- heading hierarchy (applied in pipeline.sections)
 EVIDENCE_EL = {'style_of_checked': 'ίδιο στυλ με ελεγμένο τίτλο', 'human_style': 'ίδιο στυλ με τίτλο που όρισες εσύ', 'style_of_numbered': 'ίδιο στυλ με αριθμημένες ενότητες',
-               'typography': 'μέγεθος/στυλ γραμμάτων', 'running_head': 'κεφαλίδες σελίδων', 'chapter_label': 'ετικέτα κεφαλαίου',
+               'typography': 'μέγεθος/στυλ γραμμάτων', 'running_head': 'κεφαλίδες σελίδων', 'chapter_label': 'ετικέτα κεφαλαίου', 'chapter_sequence': 'αριθμημένες ετικέτες κεφαλαίων σε σειρά',
                'engine_rank': 'ετικέτα Marker', 'outline': 'λίστα περιεχομένων', 'model': 'τοπικό μοντέλο (2ο πέρασμα)'}
 
 

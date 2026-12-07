@@ -64,6 +64,7 @@ MAX_TITLE_LINES = 4         # longer blocks are not measured as titles
 RUNNING_MATCH = 0.8
 CHAPTER_LABEL = re.compile(r'^\W*(κεφαλαιο|chapter|unit|ενοτητα|μερος|part|module)\s+([0-9]+|[ivxlc]+)\W*$', re.I)
 INFERRED = ('engine_rank', 'default', 'style_of_numbered', 'typography', 'human_style', 'running_head', 'chapter_label',
+            'chapter_sequence',
             'style_of_checked', 'shifted_with_parent')
 
 _NUMBERED = NUMBERED_HEADING
@@ -265,8 +266,8 @@ TRUST_MIN = 10              # calibration: outcomes needed before a hint source 
 TRUST_MAX_ERROR = 0.10      # ... and its 95 % upper error bound
 DISTRUST_ERROR = 0.20       # a style source erring more often than this (>= TRUST_MIN outcomes) stops applying alone
 FAMILY = {'human_style': 'style', 'style_of_numbered': 'style', 'typography': 'style', 'running_head': 'running',
-          'chapter_label': 'label', 'engine_rank': 'engine', 'outline': 'outline', 'model': 'model',
-          'style_of_checked': 'sibling'}
+          'chapter_label': 'label', 'chapter_sequence': 'sequence', 'engine_rank': 'engine', 'outline': 'outline',
+          'model': 'model', 'style_of_checked': 'sibling'}
 
 
 def revoke_key(block_id: str, level) -> str:
@@ -395,6 +396,11 @@ def _hints(headings, style, quality, heads, exclude: str | None = None, outline_
             h['running_head'] = run[b['id']]
         if CHAPTER_LABEL.match(strip_marks_lower(_title(b))):
             h['chapter_label'] = 1
+        op = b.get('chapter_opener')                      # its own label above it (pipeline.openers): two kinds
+        if op and op.get('lexicon'):                      # of evidence — the chapter word, and labels numbered in
+            h['chapter_label'] = 1                        # sequence across the book
+        if op and op.get('sequence'):
+            h['chapter_sequence'] = 1
         if model and model.get(b['id']):                  # the local model's majority vote (2nd pass) as one more hint
             h['model'] = model[b['id']]
         out[b['id']] = h
@@ -559,7 +565,7 @@ def infer_levels(headings: list[dict], dismissed=frozenset(), heads: list | None
 
 
 SHIFTABLE = ('engine_rank', 'default', 'typography', 'style_of_numbered', 'human_style', 'style_of_checked',
-             'running_head', 'chapter_label', 'level_jump_closed')
+             'running_head', 'chapter_label', 'chapter_sequence', 'level_jump_closed')
 
 
 def shift_subtrees(headings: list[dict], dismissed=frozenset(), base: dict | None = None) -> None:
@@ -598,6 +604,14 @@ def strip_marks_lower(t: str) -> str:
     return ''.join(c for c in t if not unicodedata.combining(c)).lower()
 
 
+def contents_pages_of(blocks: list[dict]) -> set[int]:
+    """The book's CONTENTS pages: pages with many contents entries ('… / 25', '…… 26')."""
+    per_page = defaultdict(int)
+    for b in blocks:
+        per_page[b['page']] += toc_entries(chosen_text(b)) if b['chosen'].get('type') == 'text' else 0
+    return {p for p, n in per_page.items() if n >= CONTENTS_PAGE_MIN_ENTRIES}
+
+
 def annotate(blocks: list[dict], dismissed=frozenset(), prior=None, report: dict | None = None,
              hidden_texts: list | None = None, model: dict | None = None, page_refs: dict | None = None,
              toc_ids: frozenset = frozenset()) -> list[dict]:
@@ -605,17 +619,17 @@ def annotate(blocks: list[dict], dismissed=frozenset(), prior=None, report: dict
     `prior`: hint outcomes of calibration books. Entries of the book's own CONTENTS pages are not sections: a
     heading that reads as a contents entry ('… / 25', '…… 26') or that the reviewer put in a table-of-contents
     group/entity (`toc_ids`) is marked toc_entry and rendered as text."""
-    per_page = defaultdict(int)                      # contents entries per page: a CONTENTS PAGE has many
-    for b in blocks:
-        per_page[b['page']] += toc_entries(chosen_text(b)) if b['chosen'].get('type') == 'text' else 0
-    contents_pages = {p for p, n in per_page.items() if n >= CONTENTS_PAGE_MIN_ENTRIES}
+    contents_pages = contents_pages_of(blocks)
     for b in blocks:
         b.pop('toc_entry', None)
         if b['kind'] == 'heading' and (b['id'] in toc_ids or toc_entries(_title(b)) or b['page'] in contents_pages):
             b['toc_entry'] = True
             b['heading_level'], b['heading_level_source'] = None, 'toc_entry'
     headings = [b for b in blocks if b['kind'] == 'heading' and b.get('role') not in ('page_header', 'page_footer')
-                and b['chosen']['type'] == 'text' and _title(b) and not b.get('toc_entry')]   # withheld/empty: no section
+                and b['chosen']['type'] == 'text' and _title(b) and not b.get('toc_entry') and not b.get('opener_for')]
+    for b in blocks:                                  # a chapter's label is part of its title, not a section
+        if b.get('opener_for') and b['kind'] == 'heading':
+            b['heading_level'], b['heading_level_source'] = None, 'chapter_opener'   # withheld/empty: no section
     relative_typography(headings, page_refs or {})
     heads, lines = running_heads(blocks), outlines(blocks, hidden_texts or [])
     # BASE: the levels without the reviewer's own level decisions (what they changed FROM)
@@ -662,6 +676,10 @@ def annotate(blocks: list[dict], dismissed=frozenset(), prior=None, report: dict
             toc.append(entry)
             stack.append(entry)
         b['section_path'] = [s['id'] for s in stack]
+    paths = {b['id']: b['section_path'] for b in blocks}
+    for b in blocks:                                  # a chapter's label (pipeline.openers) is printed before its
+        if b.get('opener_for') in paths:              # title but belongs to its chapter, not to the section before
+            b['section_path'] = paths[b['opener_for']]
     if report is not None:                                # proposals against the FINAL levels (after jump repair)
         final = {b['id']: b.get('heading_level') for b in headings}
         keep = []

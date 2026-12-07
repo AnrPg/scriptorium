@@ -31,7 +31,7 @@ NAME, FILE, MAX_TOKENS = 'structure', 'structure_llm.json', 300   # strategy for
 ROUNDS = 3                 # ask -> propagate -> simulate -> ask about what changed, at most this many rounds
 HINT_EL = {'human_style': 'same print style as a heading the reviewer set', 'style_of_numbered': 'same style as numbered headings',
            'typography': 'measured print size/style rank', 'running_head': 'running heads of the book',
-           'chapter_label': 'chapter label', 'outline': 'a chapter outline list', 'engine_rank': 'layout engine tag'}
+           'chapter_label': 'chapter label', 'chapter_sequence': 'chapter labels numbered in sequence', 'outline': 'a chapter outline list', 'engine_rank': 'layout engine tag'}
 PREVIOUS = 12              # elements of context before the target
 FOLLOWING_LINES = 100      # lines of following structured text (each element wrapped at LINE_CHARS)
 LINE_CHARS = 100

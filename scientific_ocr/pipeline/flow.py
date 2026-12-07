@@ -43,6 +43,9 @@ def role(b: dict, by_id: dict | None = None, inserts: frozenset = frozenset()) -
         return 'furniture'                             # an engine label alone does not take print out of the text
     if b.get('flow_override') in ('main', 'insert'):   # the reviewer's decision (set_flow)
         return b['flow_override']
+    if b.get('opener_for'):                            # a chapter's label (pipeline.openers) reads with its title
+        owner = (by_id or {}).get(b['opener_for'])
+        return role(owner, by_id, inserts) if owner is not None and owner is not b else 'main'
     if b['kind'] == 'caption':                         # travels with its figure (inherits its role); a caption
         owner = (by_id or {}).get(b['relations'].get('caption_for'))   # of a group, or still unlinked: an insert
         r = role(owner, by_id, inserts) if owner is not None and owner is not b and owner['kind'] != 'caption' else None
@@ -205,7 +208,7 @@ def annotate(blocks: list[dict], inserts: frozenset = frozenset(), boxes: dict |
             continue                                   # text the reviewer placed as an insert: outside every strand
         else:
             key = strand_of(b, boxes)
-        if b['kind'] == 'heading':
+        if b['kind'] == 'heading' or b.get('opener_for'):
             if not (key == 'main' and b.get('heading_level_source') in BOX_LABELS):
                 last.pop(key, None)                    # a heading starts new text in its own context only
             continue                                   # (a box's label «ΕΡΩΤΗΣΗ 6-2» is not a heading of the course

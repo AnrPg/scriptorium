@@ -315,6 +315,9 @@ class _Detector:
             mem = [m for m in g['members'] if m in self.by_id]
             if len(mem) < 2:
                 continue
+            if any(self.by_id[m].get('chapter_opener') or self.by_id[m].get('opener_for') for m in mem):
+                continue                                  # a chapter's opening band (its title on a coloured bar,
+                                                          # pipeline.openers) is the chapter, not a typed box
             label = g.get('name') or chosen_text(self.by_id[mem[0]])
             etype = classify(label) or GROUP_ENTITY.get(g.get('type'))
             if not etype:
@@ -374,6 +377,9 @@ class _Detector:
                 continue                                  # answers gathered elsewhere: linked, not grouped
             if not etype or TYPES[etype][0] == 'part':
                 continue
+            if self.by_id[s['id']].get('chapter_opener') and not COLLECTIVE.search(norm(s['title'])):
+                continue                                  # a CHAPTER named «Principles of…» / «Application of…» is
+                                                          # the book's content, not one entity of that type
             sub = [x['id'] for x in self.flow if s['id'] in (x.get('section_path') or [])]
             coll = bool(COLLECTIVE.search(norm(s['title'])))
             e = self.add(s['id'], 'section', etype, sub or [s['id']], s['title'],

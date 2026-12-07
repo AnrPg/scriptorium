@@ -51,6 +51,9 @@ def suggest(blocks: list[dict], toc: list[dict], pages: list[dict], dismissed: s
     labelled = {s['id'] for s in toc if s['source'] == 'labelled_element'}
     for x in extents(blocks, labelled, _page_units(pages)):
         k = key('group', x['members'])
+        if any(by_id[m].get('chapter_opener') or by_id[m].get('opener_for') for m in x['members'] if m in by_id):
+            continue                       # a chapter's title on its coloured band (pipeline.openers) opens the
+                                           # chapter: it is not a box around course text
         if k not in dismissed:
             groups.append({'id': 'A' + k, 'key': k, 'type': x['type'], 'name': x['name'], 'members': x['members'],
                            'source': 'auto', 'rule': x['rule'], 'head': x['head'], 'stop': x['stop'],

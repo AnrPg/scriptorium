@@ -191,6 +191,10 @@ def classify(blocks, dims, dismissed) -> list[dict]:
         bb = b['geometry']['bbox']
         if any(d.get('action') in _ROLE_DECISIONS for d in b.get('decisions', [])) or b['kind'] in CAPTIONABLE_KINDS:
             continue
+        if b.get('opener_for') or b.get('chapter_opener'):
+            if _engine_says(b):
+                b['role'] = None                          # a chapter's label and title (pipeline.openers) are content
+            continue
         side = _side(bb, frames[b['page']], W, H)
         t = _text(b)
         short = len(t.split()) <= MAX_WORDS and (bb[3] - bb[1]) <= MAX_HEIGHT_FRAC * H
@@ -261,6 +265,10 @@ def _signals(c, cands, shared, headings, min_repeat) -> list[str]:
         sig.append('engine')       # an UNREAD segment (no text from any engine) is not excluded on a label alone: a
                                    # chapter-opening band ("ΚΕΦΑΛΑΙΟ 5") is labelled PageHeader too; it needs a
                                    # position twin of confirmed furniture (pass 2)
+    if b['kind'] == 'heading' and sig == ['running_title']:
+        return []                                     # a title sharing words with another title is not a running
+                                                      # head by that alone («Population Genetics…» above
+                                                      # «INTRODUCTION TO POPULATION GENETICS…»)
     strong = {'repeated', 'page_number'}
     if (side in ('left', 'right') or (side == 'bottom' and _FOOTNOTE.match(t) and not c['lone'])) \
             and not strong & set(sig):

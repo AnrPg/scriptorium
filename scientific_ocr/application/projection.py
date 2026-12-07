@@ -53,6 +53,7 @@ from ..pipeline import (
     markdown,
     merge,
     notation,
+    openers,
     overlay,
     profile,
     rag,
@@ -480,7 +481,8 @@ def _document_structure(blocks, pages, human, dims, heading_prior=(), model=None
     toc_ids = frozenset(m for g in human['groups'] if g.get('type') == 'toc' for m in g.get('members', [])) | \
         frozenset(m for e in human['assigned'].values() if e.get('entity_type') == 'toc' for m in e.get('members', []))
     inserts = _reviewer_inserts(human)
-    fixes = furniture.classify(blocks, dims, dismissed)
+    fixes = openers.annotate(blocks, dismissed)      # chapter labels first: never furniture (pipeline.openers)
+    fixes += furniture.classify(blocks, dims, dismissed)
     fixes += fills.classify(blocks, dismissed, {p['page']: (p.get('coverage') or {}).get('unit', 1.0) for p in pages})
     fixes += fills.fragments(blocks, dismissed, dims, known)
     fixes += document.captions_across_pages(blocks, dismissed)
@@ -698,7 +700,7 @@ BOOK_WIDE_FIELDS = ('role', 'excluded', 'heading_level', 'heading_level_source',
                     'heading_evidence', 'heading_shift', 'section_path', 'running_head', 'engine_rank',
                     'style_of_numbered', 'human_style', 'model', 'typography_rel', 'flow', 'entities', 'references', 'references_dismissed',
                     'box_head', 'groups', 'review_triage', 'excursus', 'excursus_root', 'profile_omitted',
-                    'strand', 'continue_hint', 'continues_target_broken')
+                    'strand', 'continue_hint', 'continues_target_broken', 'opener_for', 'chapter_opener')
 BOOK_WIDE_RELATIONS = ('continues_in', 'continues_from', 'continues_strand', 'interrupted_by', 'refers_to')
 BOOK_WIDE_REASONS = ('EXCLUDED_AS_PAGE_FURNITURE', 'ENGINE_FURNITURE_IN_BODY', 'CAPTION_CONTINUATION',
                      'CAPTION_ACROSS_PAGES', 'HEADING_NUMBER_DUPLICATE', 'HEADING_NUMBER_OUT_OF_ORDER',

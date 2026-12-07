@@ -30,6 +30,7 @@ import re
 
 from ..core.model import CAPTIONABLE_KINDS, EQUATION_KINDS, FIGURE_KINDS, chosen_text, in_output, in_reader_output
 from . import tables
+from ..core.text import unspace
 from ..core.vocabulary import entity_label, family_of
 from .entities import excluded_blocks, is_captioned_visual
 from .groups import gaps, is_figure_group
@@ -74,6 +75,11 @@ def nodes(c: dict, pages: set | None = None, options: dict | None = None) -> lis
               and b['relations'].get('caption_for') not in gone and b['relations'].get('caption_for') not in omitted]
     blocks = _parts_together(blocks, exc)
     by_id = {b['id']: b for b in blocks}
+    # a chapter's label («CHAPTER 4», pipeline.openers) is read as part of its title: one heading
+    labels = {b['opener_for']: b for b in blocks if b.get('opener_for') in by_id and chosen_text(b).strip()}
+    if labels:
+        blocks = [b for b in blocks if b['id'] not in {x['id'] for x in labels.values()}]
+        by_id = {b['id']: b for b in blocks}
     # a continuation is one link, recorded on both segments; a link known on one side only (a page rebuilt alone
     # since) still joins the paragraph — the text must read on as the book does
     nxt = {b['id']: b['relations']['continues_in'] for b in blocks if b['relations'].get('continues_in') in by_id}
@@ -155,6 +161,11 @@ def nodes(c: dict, pages: set | None = None, options: dict | None = None) -> lis
 
     for b in blocks:
         emit(b)
+    for n in out:
+        lab = labels.get(n['blocks'][0]['id']) if n and n['t'] == 'heading' and n.get('blocks') else None
+        if lab is not None:
+            n['text'] = f"{unspace(re.sub(r'[*_#`]', '', chosen_text(lab)))} · {n['text']}"
+            n['blocks'] = [lab] + n['blocks']
     out = _place_excursus(_mark_inserts([n for n in out if n]), int(opt.get('unit_level') or 1))
     move = set(opt.get('move') or ())
     return _move_to_unit_end(out, move, opt.get('images', 'keep'), int(opt.get('unit_level') or 1), c) if move else out

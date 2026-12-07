@@ -2050,6 +2050,46 @@ def test_an_equation_inherits_the_role_and_box_of_the_text_around_it():
     assert not bl[2]['relations'].get('continues_from')              # a formula read as text never takes a link
 
 
+def test_chapter_opener_label_is_part_of_its_title_never_furniture_or_insert():
+    """User, 2026-12-07: «C H A P T E R 4» above a chapter title (a page header to the engines, a band read in
+    pieces) was dropped as a running head or kept as an insert image, and the title stayed H4. The label is the
+    title's: the chapter word + labels numbered in sequence put the title at level 1; the label reads in the title
+    («CHAPTER 4 · …»); a contents entry («…, 203»), a caption word («Figure 3») and a dismissed link are left alone."""
+    from scientific_ocr.pipeline import flow, markdown, openers, sections
+    def blk(i, page, kind, text, role=None, typ='text', **kw):
+        return {'id': i, 'page': page, 'kind': kind, 'role': role, 'chosen': {'type': typ, 'text': text},
+                'candidates': [], 'relations': {}, 'reasons': [], 'review': 'not_needed', 'reading_order': 0,
+                'excluded': {}, 'geometry': {'bbox': [50, 50, 500, 80]}, **kw}
+    def book():
+        return [blk('a1', 10, 'paragraph', 'C H A P T E R 3', 'page_header'), blk('t1', 10, 'heading', 'Genomes'),
+                blk('x1', 10, 'paragraph', 'Text of three.'),
+                blk('a2', 20, 'paragraph', 'CHAPTER 4', 'page_header'), blk('d2', 20, 'excerpt', '', 'page_header', 'image_only'),
+                blk('t2', 20, 'heading', 'Human Genetic Diversity'), blk('x2', 20, 'paragraph', 'Text of four.'),
+                blk('c1', 5, 'paragraph', 'CHAPTER 11'), blk('t5', 5, 'heading', 'Identifying the Basis, 203'),
+                blk('f1', 30, 'paragraph', 'Figure 3'), blk('t3', 30, 'heading', 'Results'),
+                blk('f2', 31, 'paragraph', 'Figure 4'), blk('t4', 31, 'heading', 'Methods'),
+                blk('k1', 31, 'caption', 'Figure 4 Plot.', relations={'caption_for': 'g'})]
+    bl = book()
+    fixes = openers.annotate(bl)
+    by = {b['id']: b for b in bl}
+    assert by['a1']['opener_for'] == 't1' and by['a2']['opener_for'] == 't2'          # an unread digit between
+    assert by['t2']['chapter_opener']['lexicon'] and by['t2']['chapter_opener']['sequence']
+    assert not by['c1'].get('opener_for') and not by['f1'].get('opener_for') and not by['f2'].get('opener_for')
+    assert {f['key'] for f in fixes} and all(f['kind'] == 'chapter_opener' for f in fixes)
+    bl = [b for b in book() if b['page'] in (10, 20)]
+    openers.annotate(bl)
+    sections.annotate(bl)
+    by = {b['id']: b for b in bl}
+    assert by['t1']['heading_level'] == by['t2']['heading_level'] == 1                 # two kinds of evidence
+    assert by['a2']['section_path'] == by['t2']['section_path']                         # the label is its chapter's
+    flow.annotate(bl)
+    md = markdown.markdown({'blocks': bl, 'groups': [], 'entities': [], 'source': {}, 'pages': []})
+    assert '# CHAPTER 4 · Human Genetic Diversity' in md and '# CHAPTER 3 · Genomes' in md
+    bl = book()
+    openers.annotate(bl, dismissed={openers.skey('doc:opener', ['a2'])})
+    assert not any(b.get('opener_for') == 't2' for b in bl)
+
+
 def test_empty_marker_box_takes_docling_pieces_inside_it_on_their_line():
     """Marker read a band as EMPTY while Docling read it in pieces («CHAPTER» and a taller «4» that starts higher):
     the text is kept (never an image for want of one engine's reading), pieces on one line left to right, and only

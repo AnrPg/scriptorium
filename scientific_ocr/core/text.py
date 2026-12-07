@@ -162,3 +162,18 @@ def sentence_around(text: str, start: int, end: int) -> str:
     s0 = max(text.rfind('.', 0, start), text.rfind('\n', 0, start)) + 1
     ends = [i for i in (text.find('.', end), text.find('\n', end)) if i >= 0]
     return text[s0:min(ends) if ends else len(text)]
+
+
+def unspace(t: str) -> str:
+    """Letter-spaced print read letter by letter («C H A P T E R 4») -> words: a run of >= 3 single letters is one
+    word."""
+    out, run = [], []
+    for w in t.split():
+        if len(w) == 1 and w.isalpha():
+            run.append(w)
+            continue
+        out += [''.join(run)] if len(run) >= 3 else run
+        run = []
+        out.append(w)
+    out += [''.join(run)] if len(run) >= 3 else run
+    return ' '.join(out)

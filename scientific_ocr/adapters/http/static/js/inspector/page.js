@@ -24,6 +24,7 @@ export function pageTree(blocks) {
     const own = toc[b.id];
     let depth = own ? own.level - 1 : levelOf(b), mark = null;
     if (own) mark = { text: levelTag(own), cls: own.source === 'labelled_element' || own.source === 'box_heading' ? 'lv-box' : '', title: `επίπεδο ${own.level}` };
+    else if (b.opener_for) mark = { text: 'ετικέτα κεφαλαίου', cls: 'lv-box', title: 'ετικέτα του τίτλου που ακολουθεί: στην έξοδο γίνεται ένας τίτλος μαζί του (π.χ. «CHAPTER 4 · …»)' };
     else if (b.kind === 'caption' && b.relations?.caption_for) { depth += 1; mark = { text: 'λεζάντα', cls: 'lv-cap', title: 'ανήκει στο σχήμα από πάνω' }; }
     else if (b.relations?.continues_from) mark = continuationMark(b);
     else if (b.flow === 'insert') mark = { text: 'παρεμβολή', cls: 'lv-ins', title: 'σχήμα/εξίσωση/πίνακας μέσα στη ροή του κειμένου' };
